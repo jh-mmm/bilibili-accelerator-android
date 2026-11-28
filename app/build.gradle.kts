@@ -9,7 +9,7 @@ android {
     compileSdk = 36
 
     val appVersionCode = 200
-    val appVersionName = "2.0.0-preview.3"
+    val appVersionName = "2.0.0-preview.4"
 
     defaultConfig {
         applicationId = "io.github.jh_mmm.biliaccelerator"
