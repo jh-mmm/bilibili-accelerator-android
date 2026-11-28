@@ -24,11 +24,13 @@
         android:name=".BiliAcceleratorApp"
         android:allowBackup="false"
         android:description="@string/xposed_description"
+        android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.BiliAccelerator">
+        android:theme="@style/Theme.BiliAccelerator"
+        tools:targetApi="tiramisu">
 
         <!-- Xposed Module Metadata -->
         <meta-data

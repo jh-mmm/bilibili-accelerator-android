@@ -1,6 +1,5 @@
 package io.github.jh_mmm.biliaccelerator.ui.about
 
-import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -30,6 +29,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -52,7 +53,8 @@ import io.github.jh_mmm.biliaccelerator.ui.theme.groupCornerRadius
 fun AboutScreen(
     versionName: String,
     versionCode: Long,
-    bottomContentPadding: Dp = 80.dp
+    bottomContentPadding: Dp = 80.dp,
+    bottomBarScrollConnection: NestedScrollConnection? = null
 ) {
     val context = LocalContext.current
     val uiStyle = LocalUiStyle.current
@@ -77,7 +79,15 @@ fun AboutScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(pagePadding),
+                .padding(pagePadding)
+                .nestedScroll(scrollBehavior.nestedScrollConnection)
+                .then(
+                    if (bottomBarScrollConnection != null) {
+                        Modifier.nestedScroll(bottomBarScrollConnection)
+                    } else {
+                        Modifier
+                    }
+                ),
             contentPadding = PaddingValues(
                 start = 14.dp,
                 end = 14.dp,
@@ -104,7 +114,7 @@ fun AboutScreen(
                         if (appIcon != null) {
                             Image(
                                 bitmap = appIcon,
-                                contentDescription = "Logo",
+                                contentDescription = null,
                                 modifier = Modifier
                                     .size(72.dp)
                                     .clip(RoundedCornerShape(16.dp))
@@ -112,7 +122,7 @@ fun AboutScreen(
                         } else {
                             Icon(
                                 imageVector = Icons.Outlined.RocketLaunch,
-                                contentDescription = "Logo",
+                                contentDescription = null,
                                 modifier = Modifier
                                     .size(72.dp)
                                     .clip(RoundedCornerShape(16.dp)),

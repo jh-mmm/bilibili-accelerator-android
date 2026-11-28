@@ -6,16 +6,17 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -27,20 +28,22 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.jh_mmm.biliaccelerator.ui.navigation.TopLevelDestination
 import io.github.jh_mmm.biliaccelerator.ui.theme.LocalBottomBarStyle
 import io.github.jh_mmm.biliaccelerator.ui.theme.LocalUiStyle
 import io.github.jh_mmm.biliaccelerator.ui.theme.UiStyle
+import io.github.jh_mmm.biliaccelerator.ui.theme.isReducedMotionEnabled
 import io.github.jh_mmm.biliaccelerator.ui.theme.resolveUseFloatingBottomBar
 
 @Composable
@@ -89,13 +92,19 @@ private fun ExpressiveFloatingBottomBar(
     modifier: Modifier = Modifier
 ) {
     val motionScheme = MaterialTheme.motionScheme
-    Box(
+    val reducedMotion = isReducedMotionEnabled()
+
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
+        val compact = maxWidth < 360.dp
+        val itemHorizontalPadding = if (compact) 12.dp else 18.dp
+        val itemSpacing = if (compact) 4.dp else 6.dp
+
         Surface(
             shape = CircleShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -103,13 +112,15 @@ private fun ExpressiveFloatingBottomBar(
             shadowElevation = 10.dp,
             border = BorderStroke(
                 width = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
             ),
-            modifier = Modifier.height(66.dp)
+            modifier = Modifier.heightIn(min = 64.dp)
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .selectableGroup()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(itemSpacing),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 destinations.forEach { dest ->
@@ -133,7 +144,7 @@ private fun ExpressiveFloatingBottomBar(
                         label = "expressive_content_color"
                     )
                     val iconScale by animateFloatAsState(
-                        targetValue = if (selected) 1.08f else 0.96f,
+                        targetValue = if (!reducedMotion && selected) 1.08f else 1f,
                         animationSpec = motionScheme.fastSpatialSpec(),
                         label = "expressive_icon_scale"
                     )
@@ -141,23 +152,24 @@ private fun ExpressiveFloatingBottomBar(
 
                     Box(
                         modifier = Modifier
+                            .heightIn(min = 48.dp)
                             .clip(CircleShape)
                             .background(pillColor)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
+                            .selectable(
+                                selected = selected,
+                                role = Role.Tab,
                                 onClick = { onNavigateToDestination(dest) }
                             )
-                            .padding(horizontal = 18.dp, vertical = 10.dp),
+                            .padding(horizontal = itemHorizontalPadding, vertical = 10.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp)
                         ) {
                             Icon(
                                 imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                contentDescription = title,
+                                contentDescription = null,
                                 tint = contentColor,
                                 modifier = Modifier
                                     .size(22.dp)
@@ -170,7 +182,10 @@ private fun ExpressiveFloatingBottomBar(
                                 text = title,
                                 color = contentColor,
                                 style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -187,24 +202,33 @@ private fun MiuixFloatingBottomBar(
     onNavigateToDestination: (TopLevelDestination) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
+        val compact = maxWidth < 360.dp
+        val itemHorizontalPadding = if (compact) 12.dp else 16.dp
+        val itemSpacing = if (compact) 4.dp else 8.dp
+
         Surface(
             shape = RoundedCornerShape(32.dp),
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 6.dp,
             shadowElevation = 8.dp,
-            modifier = Modifier.height(64.dp)
+            border = BorderStroke(
+                width = 0.8.dp,
+                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+            ),
+            modifier = Modifier.heightIn(min = 64.dp)
         ) {
             Row(
                 modifier = Modifier
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .selectableGroup()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(itemSpacing),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 destinations.forEach { dest ->
@@ -229,14 +253,15 @@ private fun MiuixFloatingBottomBar(
 
                     Box(
                         modifier = Modifier
+                            .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(24.dp))
                             .background(pillBgColor)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
+                            .selectable(
+                                selected = selected,
+                                role = Role.Tab,
                                 onClick = { onNavigateToDestination(dest) }
                             )
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                            .padding(horizontal = itemHorizontalPadding, vertical = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Row(
@@ -246,7 +271,7 @@ private fun MiuixFloatingBottomBar(
                             val title = stringResource(dest.titleRes)
                             Icon(
                                 imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                contentDescription = title,
+                                contentDescription = null,
                                 tint = contentColor,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -254,7 +279,10 @@ private fun MiuixFloatingBottomBar(
                                 text = title,
                                 color = contentColor,
                                 fontSize = 13.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -273,6 +301,8 @@ private fun Material3BottomBar(
     modifier: Modifier = Modifier
 ) {
     val motionScheme = MaterialTheme.motionScheme
+    val reducedMotion = isReducedMotionEnabled()
+
     NavigationBar(
         modifier = modifier,
         containerColor = if (isExpressive) {
@@ -286,7 +316,7 @@ private fun Material3BottomBar(
             val selected = dest == currentDestination
             val title = stringResource(dest.titleRes)
             val iconScale by animateFloatAsState(
-                targetValue = if (isExpressive && selected) 1.08f else 1f,
+                targetValue = if (!reducedMotion && isExpressive && selected) 1.08f else 1f,
                 animationSpec = motionScheme.fastSpatialSpec(),
                 label = "docked_icon_scale"
             )
@@ -296,7 +326,7 @@ private fun Material3BottomBar(
                 icon = {
                     Icon(
                         imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                        contentDescription = title,
+                        contentDescription = null,
                         modifier = Modifier.graphicsLayer {
                             scaleX = iconScale
                             scaleY = iconScale
@@ -306,7 +336,9 @@ private fun Material3BottomBar(
                 label = {
                     Text(
                         text = title,
-                        fontWeight = if (isExpressive && selected) FontWeight.Bold else FontWeight.Medium
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 },
                 colors = NavigationBarItemDefaults.colors(

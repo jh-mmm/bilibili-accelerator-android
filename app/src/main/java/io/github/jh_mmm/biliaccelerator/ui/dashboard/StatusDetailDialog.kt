@@ -1,27 +1,47 @@
 package io.github.jh_mmm.biliaccelerator.ui.dashboard
 
+import android.app.Activity
+import android.os.Process
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import android.app.Activity
-import android.os.Process
-import androidx.compose.ui.platform.LocalContext
 import io.github.jh_mmm.biliaccelerator.core.StatsManager
 import io.github.jh_mmm.biliaccelerator.core.StatsSnapshot
 import io.github.jh_mmm.biliaccelerator.hook.HookStatusTracker
@@ -29,7 +49,11 @@ import io.github.jh_mmm.biliaccelerator.provider.XposedServiceProvider
 import io.github.jh_mmm.biliaccelerator.ui.MainActivity
 import io.github.jh_mmm.biliaccelerator.ui.MainActivity.ActivationState
 import io.github.jh_mmm.biliaccelerator.ui.theme.LocalUiStyle
+import io.github.jh_mmm.biliaccelerator.ui.theme.acceleratorSemanticColors
 import io.github.jh_mmm.biliaccelerator.ui.theme.dialogCornerRadius
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -39,20 +63,26 @@ import java.time.format.DateTimeFormatter
 fun StatusDetailDialog(
     state: ActivationState,
     snapshot: StatsSnapshot,
+    onExportDiagnostic: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val semanticColors = acceleratorSemanticColors()
+    val scope = rememberCoroutineScope()
+    var copiedReport by remember { mutableStateOf(false) }
+    var copyResetJob by remember { mutableStateOf<Job?>(null) }
+
     val hookReport = HookStatusTracker.formatReport(
         snapshot.hookStatus.ifEmpty { HookStatusTracker.getSnapshot() }
     )
     val isServiceBound = XposedServiceProvider.isServiceBound
     val isSelfInjected = MainActivity.isModuleActive() ||
-            StatsManager.isFrameworkSelfInjected ||
-            snapshot.isFrameworkActivated
+        StatsManager.isFrameworkSelfInjected ||
+        snapshot.isFrameworkActivated
 
     val now = System.currentTimeMillis()
     val hasRecentHeartbeat = snapshot.lastHeartbeatTimestamp > 0L &&
-            (now - snapshot.lastHeartbeatTimestamp) in 0..MainActivity.DEFAULT_HEARTBEAT_THRESHOLD_MS
+        (now - snapshot.lastHeartbeatTimestamp) in 0..MainActivity.DEFAULT_HEARTBEAT_THRESHOLD_MS
 
     val lastHbDesc = if (snapshot.lastHeartbeatTimestamp > 0L) {
         val formatted = LocalDateTime.ofInstant(
@@ -63,6 +93,18 @@ fun StatusDetailDialog(
     } else {
         "暂无记录"
     }
+
+    val statusIcon = when (state) {
+        ActivationState.ACTIVE_EFFECTIVE -> Icons.Rounded.CheckCircle
+        ActivationState.ACTIVE_HEARTBEAT -> Icons.Rounded.Schedule
+        ActivationState.INACTIVE -> Icons.Rounded.Warning
+    }
+    val statusColor = when (state) {
+        ActivationState.ACTIVE_EFFECTIVE -> semanticColors.activeEffectiveBadgeText
+        ActivationState.ACTIVE_HEARTBEAT -> semanticColors.activeHeartbeatBadgeText
+        ActivationState.INACTIVE -> semanticColors.inactiveBadgeText
+    }
+    val needsRestartAction = state == ActivationState.INACTIVE && !isServiceBound
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -79,23 +121,30 @@ fun StatusDetailDialog(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
             ) {
-                // Section 1: Activation status
-                Text(
-                    text = when (state) {
-                        ActivationState.ACTIVE_EFFECTIVE -> "● 运行状态：已生效 (运行正常)"
-                        ActivationState.ACTIVE_HEARTBEAT -> "● 运行状态：等待拦截 (等待流量)"
-                        ActivationState.INACTIVE -> "● 运行状态：未激活"
-                    },
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp,
-                    color = when (state) {
-                        ActivationState.ACTIVE_EFFECTIVE -> MaterialTheme.colorScheme.primary
-                        ActivationState.ACTIVE_HEARTBEAT -> MaterialTheme.colorScheme.tertiary
-                        ActivationState.INACTIVE -> MaterialTheme.colorScheme.error
-                    }
-                )
+                // Section 1: Activation status (distinct icon + text + color, never color alone)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = statusIcon,
+                        contentDescription = null,
+                        tint = statusColor,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = when (state) {
+                            ActivationState.ACTIVE_EFFECTIVE -> "运行状态：已生效 (运行正常)"
+                            ActivationState.ACTIVE_HEARTBEAT -> "运行状态：等待拦截 (等待流量)"
+                            ActivationState.INACTIVE -> "运行状态：未激活"
+                        },
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                        color = statusColor
+                    )
+                }
 
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(6.dp))
                 Text(
                     text = when (state) {
                         ActivationState.ACTIVE_EFFECTIVE ->
@@ -104,7 +153,9 @@ fun StatusDetailDialog(
                             val clientName = if (!snapshot.clientPackage.isNullOrEmpty()) {
                                 "${snapshot.clientPackage} (v${snapshot.clientVersion ?: "就绪"})"
                             } else if (snapshot.hasTargetScope) {
-                                snapshot.frameworkScope.filter { io.github.jh_mmm.biliaccelerator.core.BiliAcceleratorCore.isTargetPackage(it) }.joinToString(", ")
+                                snapshot.frameworkScope
+                                    .filter { io.github.jh_mmm.biliaccelerator.core.BiliAcceleratorCore.isTargetPackage(it) }
+                                    .joinToString(", ")
                             } else {
                                 "哔哩哔哩客户端"
                             }
@@ -119,7 +170,7 @@ fun StatusDetailDialog(
                                 }
                                 "模块已成功连接框架服务，但作用域未勾选哔哩哔哩。\n\n排查指引：\n1. 打开 LSPosed 管理器，进入本模块的作用域设置；\n2. 勾选“哔哩哔哩”（支持国内版、国际版、概念版等）；\n3. 启动哔哩哔哩播放任意视频即可开始加速。\n\n$scopeListDesc"
                             } else {
-                                "未检测到活跃框架服务连接。\n\n排查指引：\n1. 打开 LSPosed 管理器，确认本模块开关已开启；\n2. 在模块作用域中勾选“哔哩哔哩”（无需勾选本模块自身）；\n3. 若刚在 LSPosed 中开启模块，请完全重启本应用（强制停止后重开，或点击下方“重启连接”按钮），以接收框架服务推送；\n4. 启动哔哩哔哩播放任意视频即可建立实时握手与加速重定向。"
+                                "未检测到活跃框架服务连接。\n\n排查指引：\n1. 打开 LSPosed 管理器，确认本模块开关已开启；\n2. 在模块作用域中勾选“哔哩哔哩”（无需勾选本模块自身）；\n3. 若刚在 LSPosed 中开启模块，请完全重启本应用（点击下方“重启应用连接框架”按钮），以接收框架服务推送；\n4. 启动哔哩哔哩播放任意视频即可建立实时握手与加速重定向。"
                             }
                         }
                     },
@@ -129,7 +180,7 @@ fun StatusDetailDialog(
                 )
 
                 Spacer(Modifier.height(12.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
                 Spacer(Modifier.height(12.dp))
 
                 // Section 2: Framework & Runtime
@@ -164,7 +215,7 @@ fun StatusDetailDialog(
                 )
 
                 Spacer(Modifier.height(12.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
                 Spacer(Modifier.height(12.dp))
 
                 // Section 3: Hook Status Report
@@ -182,15 +233,38 @@ fun StatusDetailDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     lineHeight = 16.sp
                 )
+
+                Spacer(Modifier.height(14.dp))
+
+                // Direct diagnostic copy button with icon+text confirmation state (never disabled)
+                OutlinedButton(
+                    onClick = {
+                        onExportDiagnostic()
+                        copyResetJob?.cancel()
+                        copiedReport = true
+                        copyResetJob = scope.launch {
+                            delay(2000L)
+                            copiedReport = false
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics {
+                            liveRegion = LiveRegionMode.Polite
+                        }
+                ) {
+                    Icon(
+                        imageVector = if (copiedReport) Icons.Rounded.Check else Icons.Outlined.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(text = if (copiedReport) "已复制诊断报告" else "复制诊断报告")
+                }
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("确定")
-            }
-        },
-        dismissButton = if (state == ActivationState.INACTIVE && !isServiceBound) {
-            {
+            if (needsRestartAction) {
                 TextButton(
                     onClick = {
                         (context as? Activity)?.finishAffinity()
@@ -198,6 +272,17 @@ fun StatusDetailDialog(
                     }
                 ) {
                     Text("重启应用连接框架")
+                }
+            } else {
+                TextButton(onClick = onDismiss) {
+                    Text("确定")
+                }
+            }
+        },
+        dismissButton = if (needsRestartAction) {
+            {
+                TextButton(onClick = onDismiss) {
+                    Text("关闭")
                 }
             }
         } else {

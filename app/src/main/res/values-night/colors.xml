@@ -2,6 +2,7 @@
 <resources>
     <color name="bili_blue">#00AEEC</color>
     <color name="bili_pink">#FB7299</color>
+    <color name="window_background">#101010</color>
     <color name="background_light">#121212</color>
     <color name="card_background">#1E1E1E</color>
     <color name="text_primary">#E5E5E5</color>
