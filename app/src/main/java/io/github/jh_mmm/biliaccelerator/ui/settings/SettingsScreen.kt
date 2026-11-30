@@ -21,26 +21,41 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.AltRoute
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Policy
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Route
+import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.SyncAlt
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -63,10 +78,13 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.jh_mmm.biliaccelerator.R
 import io.github.jh_mmm.biliaccelerator.core.AcceleratorConfig
 import io.github.jh_mmm.biliaccelerator.core.BiliAcceleratorCore
@@ -79,6 +97,7 @@ import io.github.jh_mmm.biliaccelerator.ui.components.PreferenceGroupCard
 import io.github.jh_mmm.biliaccelerator.ui.components.PreferenceGroupTitle
 import io.github.jh_mmm.biliaccelerator.ui.components.PreferenceSliderItem
 import io.github.jh_mmm.biliaccelerator.ui.components.PreferenceSwitchItem
+import io.github.jh_mmm.biliaccelerator.ui.dashboard.resolveUposDisplayName
 import io.github.jh_mmm.biliaccelerator.ui.theme.BottomBarStyle
 import io.github.jh_mmm.biliaccelerator.ui.theme.LocalUiStyle
 import io.github.jh_mmm.biliaccelerator.ui.theme.UiPreferences
@@ -90,6 +109,8 @@ import io.github.jh_mmm.biliaccelerator.ui.theme.isReducedMotionEnabled
 import io.github.jh_mmm.biliaccelerator.ui.theme.resolveUseFloatingBottomBar
 import kotlinx.coroutines.CancellationException
 import kotlin.math.roundToInt
+
+private val MaxSettingsContentWidth = 840.dp
 
 enum class SettingsSubPage {
     MAIN,
@@ -108,6 +129,7 @@ fun SettingsScreen(
     onExportDiagnostic: () -> Unit,
     uposEntries: List<String>,
     uposValues: List<String>,
+    mainListState: LazyListState = rememberLazyListState(),
     bottomContentPadding: Dp = 80.dp,
     bottomBarScrollConnection: NestedScrollConnection? = null,
     onSubPageStateChange: (Boolean) -> Unit = {}
@@ -116,8 +138,6 @@ fun SettingsScreen(
     var lastDrillDownSource by remember { mutableStateOf<SettingsSubPage?>(null) }
     var predictiveBackProgress by remember { mutableFloatStateOf(0f) }
 
-    // Hoisted scroll state preserves MAIN list position across sub-page drill-down & return.
-    val mainListState = rememberLazyListState()
     val mcdnRowFocusRequester = remember { FocusRequester() }
     val btrRowFocusRequester = remember { FocusRequester() }
     val semanticColors = acceleratorSemanticColors()
@@ -131,6 +151,10 @@ fun SettingsScreen(
     var showBottomBarStyleDialog by rememberSaveable { mutableStateOf(false) }
     var showThemeModeDialog by rememberSaveable { mutableStateOf(false) }
     var showConfirmClearDialog by rememberSaveable { mutableStateOf(false) }
+
+    val requiresModuleEnabledSummary = stringResource(R.string.summary_requires_module_enabled)
+    val stateEnabledText = stringResource(R.string.state_enabled)
+    val stateStoppedText = stringResource(R.string.state_stopped)
 
     LaunchedEffect(currentSubPage) {
         onSubPageStateChange(currentSubPage != SettingsSubPage.MAIN)
@@ -161,7 +185,7 @@ fun SettingsScreen(
     // Dialog 1: Select UPOS
     if (showUposDialog) {
         SingleChoiceDialog(
-            title = "首选 UPOS 调度镜像",
+            title = stringResource(R.string.dialog_title_upos),
             items = uposEntries,
             selectedIndex = uposValues.indexOf(config.targetHost).coerceAtLeast(0),
             onSelect = { index ->
@@ -213,8 +237,8 @@ fun SettingsScreen(
     if (showStyleDialog) {
         val styles = UiStyle.entries
         SingleChoiceDialog(
-            title = "界面渲染风格",
-            items = styles.map { it.label },
+            title = stringResource(R.string.label_ui_style),
+            items = styles.map { stringResource(it.labelRes) },
             selectedIndex = styles.indexOf(uiPreferences.style),
             onSelect = { index ->
                 onUiPreferencesChange(uiPreferences.copy(style = styles[index]))
@@ -229,7 +253,7 @@ fun SettingsScreen(
         val bottomBarStyles = BottomBarStyle.entries
         SingleChoiceDialog(
             title = stringResource(R.string.label_bottom_bar_style),
-            items = bottomBarStyles.map { it.label },
+            items = bottomBarStyles.map { stringResource(it.labelRes) },
             selectedIndex = bottomBarStyles.indexOf(uiPreferences.bottomBarStyle),
             onSelect = { index ->
                 onUiPreferencesChange(uiPreferences.copy(bottomBarStyle = bottomBarStyles[index]))
@@ -243,8 +267,8 @@ fun SettingsScreen(
     if (showThemeModeDialog) {
         val modes = UiThemeMode.entries
         SingleChoiceDialog(
-            title = "主题外观模式",
-            items = modes.map { it.label },
+            title = stringResource(R.string.label_theme_mode),
+            items = modes.map { stringResource(it.labelRes) },
             selectedIndex = modes.indexOf(uiPreferences.themeMode),
             onSelect = { index ->
                 onUiPreferencesChange(uiPreferences.copy(themeMode = modes[index]))
@@ -261,11 +285,16 @@ fun SettingsScreen(
             title = { Text(stringResource(R.string.dialog_clear_title)) },
             text = { Text(stringResource(R.string.dialog_clear_message)) },
             confirmButton = {
-                TextButton(onClick = {
-                    onClearStats()
-                    showConfirmClearDialog = false
-                }) {
-                    Text(stringResource(R.string.dialog_confirm), color = semanticColors.pcdn)
+                TextButton(
+                    onClick = {
+                        onClearStats()
+                        showConfirmClearDialog = false
+                    },
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    )
+                ) {
+                    Text(stringResource(R.string.dialog_confirm), fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
@@ -316,6 +345,7 @@ fun SettingsScreen(
                     AcceleratorPage(title = stringResource(R.string.title_settings)) { pagePadding, scrollBehavior ->
                         LazyColumn(
                             state = mainListState,
+                            horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(pagePadding)
@@ -337,10 +367,15 @@ fun SettingsScreen(
                         ) {
                             // Group 1: 核心路由与拦截策略
                             item(key = "header-core") {
-                                PreferenceGroupTitle(stringResource(R.string.group_core_routing))
+                                PreferenceGroupTitle(
+                                    title = stringResource(R.string.group_core_routing),
+                                    modifier = Modifier.widthIn(max = MaxSettingsContentWidth)
+                                )
                             }
                             item(key = "card-core") {
-                                PreferenceGroupCard {
+                                PreferenceGroupCard(
+                                    modifier = Modifier.widthIn(max = MaxSettingsContentWidth)
+                                ) {
                                     PreferenceSwitchItem(
                                         title = stringResource(R.string.label_module_enabled),
                                         summary = stringResource(R.string.summary_module_enabled),
@@ -351,7 +386,7 @@ fun SettingsScreen(
 
                                     PreferenceDivider()
 
-                                    val currentUposLabel = io.github.jh_mmm.biliaccelerator.ui.dashboard.resolveUposDisplayName(
+                                    val currentUposLabel = resolveUposDisplayName(
                                         targetHost = config.targetHost,
                                         uposEntries = uposEntries,
                                         uposValues = uposValues
@@ -362,11 +397,13 @@ fun SettingsScreen(
                                     PreferenceDropdownItem(
                                         title = stringResource(R.string.label_target_host),
                                         summary = when {
-                                            config.enableBtr -> "${config.targetHost} · BTR 模式下按实测吞吐择优"
-                                            isAutoVodMode -> "${config.targetHost} · 卡顿时自动竞速切源"
+                                            !config.enabled -> requiresModuleEnabledSummary
+                                            config.enableBtr -> stringResource(R.string.summary_upos_btr_format, config.targetHost)
+                                            isAutoVodMode -> stringResource(R.string.summary_upos_auto_format, config.targetHost)
                                             else -> config.targetHost
                                         },
                                         selectedValue = currentUposLabel,
+                                        icon = Icons.Outlined.Dns,
                                         onClick = { showUposDialog = true },
                                         enabled = config.enabled
                                     )
@@ -374,8 +411,12 @@ fun SettingsScreen(
                                     PreferenceDivider()
 
                                     PreferenceSwitchItem(
-                                        title = "非 BTR 智能点播路由与卡顿恢复",
-                                        summary = "关闭 BTR 时保留健康官方源，遇低速或卡顿自动测速切源；关闭则固定使用首选镜像",
+                                        title = stringResource(R.string.label_auto_vod),
+                                        summary = when {
+                                            !config.enabled -> requiresModuleEnabledSummary
+                                            config.enableBtr -> stringResource(R.string.summary_auto_vod_disabled_btr)
+                                            else -> stringResource(R.string.summary_auto_vod)
+                                        },
                                         checked = isAutoVodMode,
                                         onCheckedChange = { checked ->
                                             onConfigChange(
@@ -385,6 +426,7 @@ fun SettingsScreen(
                                                 )
                                             )
                                         },
+                                        icon = Icons.Outlined.Speed,
                                         enabled = config.enabled && !config.enableBtr
                                     )
 
@@ -392,31 +434,44 @@ fun SettingsScreen(
 
                                     PreferenceSwitchItem(
                                         title = stringResource(R.string.label_force_upos),
-                                        summary = stringResource(R.string.summary_force_upos),
+                                        summary = when {
+                                            !config.enabled -> requiresModuleEnabledSummary
+                                            !config.enableBtr && isAutoVodMode -> stringResource(R.string.summary_force_upos_disabled_auto)
+                                            else -> stringResource(R.string.summary_force_upos)
+                                        },
                                         checked = config.forceUpos,
                                         onCheckedChange = { onConfigChange(config.copy(forceUpos = it)) },
+                                        icon = Icons.Outlined.SyncAlt,
                                         enabled = config.enabled && (config.enableBtr || !isAutoVodMode)
                                     )
 
                                     PreferenceDivider()
 
                                     PreferenceDisclosureItem(
-                                        title = "查看路由与调度算法说明",
-                                        details = "• 启用 BTR 时：优先基于多源分片的实时下载吞吐动态择优，不依赖单纯 RTT 测速排序。\n" +
-                                            "• 关闭 BTR 且开启智能路由时：采用 Shaka 双半衰期 EWMA 监测真实吞吐与缓冲状态，卡顿或低速时对双候选节点执行 768KB Range 竞速，仅在获胜节点达到 1.5x 增益时平滑切源。"
+                                        title = stringResource(R.string.label_routing_algo_disclosure),
+                                        details = stringResource(R.string.details_routing_algo)
                                     )
                                 }
                             }
 
                             // Group 2: PCDN 与流媒体优化
                             item(key = "header-network") {
-                                PreferenceGroupTitle(stringResource(R.string.group_pcdn_network))
+                                PreferenceGroupTitle(
+                                    title = stringResource(R.string.group_pcdn_network),
+                                    modifier = Modifier.widthIn(max = MaxSettingsContentWidth)
+                                )
                             }
                             item(key = "card-network") {
-                                PreferenceGroupCard {
+                                PreferenceGroupCard(
+                                    modifier = Modifier.widthIn(max = MaxSettingsContentWidth)
+                                ) {
                                     PreferenceSwitchItem(
                                         title = stringResource(R.string.label_enable_pcdn_block),
-                                        summary = stringResource(R.string.summary_enable_pcdn_block),
+                                        summary = if (config.enabled) {
+                                            stringResource(R.string.summary_enable_pcdn_block)
+                                        } else {
+                                            requiresModuleEnabledSummary
+                                        },
                                         checked = config.blockPcdn,
                                         onCheckedChange = { onConfigChange(config.copy(blockPcdn = it)) },
                                         icon = Icons.Outlined.Security,
@@ -427,27 +482,27 @@ fun SettingsScreen(
 
                                     // 1. MCDN 合并选项 -> 二级页面
                                     val currentProxyLabel = when (config.proxyHost) {
-                                        "proxy-tf-all-ws.bilivideo.com" -> "网宿"
-                                        "proxy-tf-all-tx.bilivideo.com" -> "腾讯云"
-                                        "proxy-tf-all-hw.bilivideo.com" -> "华为云"
+                                        "proxy-tf-all-ws.bilivideo.com" -> stringResource(R.string.proxy_short_ws)
+                                        "proxy-tf-all-tx.bilivideo.com" -> stringResource(R.string.proxy_short_tx)
+                                        "proxy-tf-all-hw.bilivideo.com" -> stringResource(R.string.proxy_short_hw)
                                         else -> config.proxyHost.substringBefore('.').removePrefix("proxy-")
                                     }
                                     val normalizedStrategy = BiliAcceleratorCore.normalizeMcdnStrategy(config.mcdnStrategy)
                                     val currentMcdnStrategyLabel = when (normalizedStrategy) {
-                                        "proxy-all" -> "中继全部"
-                                        "proxy-v1" -> "仅中继资源"
+                                        "proxy-all" -> stringResource(R.string.mcdn_strategy_all_short)
+                                        "proxy-v1" -> stringResource(R.string.mcdn_strategy_v1_short)
                                         else -> normalizedStrategy
                                     }
-                                    val mcdnSummary = if (!config.proxyMcdn) {
-                                        "已停用 MCDN 中继代理"
-                                    } else {
-                                        "$currentProxyLabel · $currentMcdnStrategyLabel"
+                                    val mcdnSummary = when {
+                                        !config.enabled -> requiresModuleEnabledSummary
+                                        !config.proxyMcdn -> stringResource(R.string.summary_mcdn_stopped)
+                                        else -> "$currentProxyLabel · $currentMcdnStrategyLabel"
                                     }
 
                                     PreferenceDropdownItem(
-                                        title = "MCDN 策略配置",
+                                        title = stringResource(R.string.label_mcdn_settings),
                                         summary = mcdnSummary,
-                                        selectedValue = if (config.proxyMcdn) "已开启" else "已停用",
+                                        selectedValue = if (config.proxyMcdn) stateEnabledText else stateStoppedText,
                                         icon = Icons.AutoMirrored.Outlined.AltRoute,
                                         onClick = {
                                             lastDrillDownSource = SettingsSubPage.MCDN
@@ -460,20 +515,29 @@ fun SettingsScreen(
                                     PreferenceDivider()
 
                                     // 2. BTR 合并选项 -> 二级页面
-                                    val btrThreadDesc = if (config.btrAutoConcurrency) "自适应 ${config.btrConcurrency} 线程" else "${config.btrConcurrency} 线程"
-                                    val btrChunkDesc = if (config.btrAutoChunkSize) "自适应 ${config.btrChunkSizeKb} KB" else "${config.btrChunkSizeKb} KB"
-                                    val scenarioTags = (if (config.enableEpisodeAcceleration) " · 剧集" else "") +
-                                        (if (config.enableLiveAcceleration) " · 直播" else "")
-                                    val btrSummary = if (!config.enableBtr) {
-                                        "已停用多线程切片加速"
+                                    val btrThreadDesc = if (config.btrAutoConcurrency) {
+                                        stringResource(R.string.btr_auto_thread_short_format, config.btrConcurrency)
                                     } else {
-                                        "$btrThreadDesc · $btrChunkDesc · ${config.btrCdnPoolSize} 节点$scenarioTags"
+                                        stringResource(R.string.btr_thread_value_format, config.btrConcurrency)
+                                    }
+                                    val btrChunkDesc = if (config.btrAutoChunkSize) {
+                                        stringResource(R.string.btr_auto_chunk_short_format, config.btrChunkSizeKb)
+                                    } else {
+                                        stringResource(R.string.btr_chunk_value_format, config.btrChunkSizeKb)
+                                    }
+                                    val scenarioTags = (if (config.enableEpisodeAcceleration) stringResource(R.string.btr_scenario_episode_tag) else "") +
+                                        (if (config.enableLiveAcceleration) stringResource(R.string.btr_scenario_live_tag) else "")
+                                    val btrPoolShort = stringResource(R.string.btr_pool_short_format, config.btrCdnPoolSize)
+                                    val btrSummary = when {
+                                        !config.enabled -> requiresModuleEnabledSummary
+                                        !config.enableBtr -> stringResource(R.string.summary_btr_stopped)
+                                        else -> "$btrThreadDesc · $btrChunkDesc · $btrPoolShort$scenarioTags"
                                     }
 
                                     PreferenceDropdownItem(
-                                        title = "BTR 并发切片加速",
+                                        title = stringResource(R.string.label_btr_settings),
                                         summary = btrSummary,
-                                        selectedValue = if (config.enableBtr) "已开启" else "已停用",
+                                        selectedValue = if (config.enableBtr) stateEnabledText else stateStoppedText,
                                         icon = Icons.Outlined.Bolt,
                                         onClick = {
                                             lastDrillDownSource = SettingsSubPage.BTR
@@ -486,14 +550,15 @@ fun SettingsScreen(
                                     PreferenceDivider()
 
                                     PreferenceSwitchItem(
-                                        title = "改写 Akamai 官方节点",
-                                        summary = if (config.enableBtr) {
-                                            "将官方 Akamai 线路重定向至首选 UPOS 镜像（当地连接较慢时建议开启）"
-                                        } else {
-                                            "需先启用 BTR 多线程加速；当前保持直连官方 Akamai"
+                                        title = stringResource(R.string.label_rewrite_akamai),
+                                        summary = when {
+                                            !config.enabled -> requiresModuleEnabledSummary
+                                            config.enableBtr -> stringResource(R.string.summary_rewrite_akamai_enabled)
+                                            else -> stringResource(R.string.summary_rewrite_akamai_disabled)
                                         },
                                         checked = config.rewriteAkamai,
                                         onCheckedChange = { onConfigChange(config.copy(rewriteAkamai = it)) },
+                                        icon = Icons.Outlined.Public,
                                         enabled = config.enabled && config.enableBtr
                                     )
 
@@ -501,9 +566,14 @@ fun SettingsScreen(
 
                                     PreferenceSwitchItem(
                                         title = stringResource(R.string.label_port_heuristic),
-                                        summary = stringResource(R.string.summary_port_heuristic),
+                                        summary = if (config.enabled) {
+                                            stringResource(R.string.summary_port_heuristic)
+                                        } else {
+                                            requiresModuleEnabledSummary
+                                        },
                                         checked = config.portHeuristic,
                                         onCheckedChange = { onConfigChange(config.copy(portHeuristic = it)) },
+                                        icon = Icons.Outlined.Policy,
                                         enabled = config.enabled
                                     )
 
@@ -511,9 +581,14 @@ fun SettingsScreen(
 
                                     PreferenceSwitchItem(
                                         title = stringResource(R.string.label_enable_moss),
-                                        summary = stringResource(R.string.summary_enable_moss),
+                                        summary = when {
+                                            !config.enabled -> requiresModuleEnabledSummary
+                                            !config.blockPcdn -> stringResource(R.string.summary_enable_moss_disabled_pcdn)
+                                            else -> stringResource(R.string.summary_enable_moss)
+                                        },
                                         checked = config.enableMossHook,
                                         onCheckedChange = { onConfigChange(config.copy(enableMossHook = it)) },
+                                        icon = Icons.Outlined.Science,
                                         enabled = config.enabled && config.blockPcdn
                                     )
                                 }
@@ -521,10 +596,15 @@ fun SettingsScreen(
 
                             // Group 3: 数据统计与诊断
                             item(key = "header-diag") {
-                                PreferenceGroupTitle(stringResource(R.string.group_data_diag))
+                                PreferenceGroupTitle(
+                                    title = stringResource(R.string.group_data_diag),
+                                    modifier = Modifier.widthIn(max = MaxSettingsContentWidth)
+                                )
                             }
                             item(key = "card-diag") {
-                                PreferenceGroupCard {
+                                PreferenceGroupCard(
+                                    modifier = Modifier.widthIn(max = MaxSettingsContentWidth)
+                                ) {
                                     PreferenceActionItem(
                                         title = stringResource(R.string.btn_export_diag),
                                         summary = stringResource(R.string.summary_export_diag),
@@ -546,25 +626,30 @@ fun SettingsScreen(
 
                             // Group 4: 界面风格与外观
                             item(key = "header-ui") {
-                                PreferenceGroupTitle(stringResource(R.string.group_ui_appearance))
+                                PreferenceGroupTitle(
+                                    title = stringResource(R.string.group_ui_appearance),
+                                    modifier = Modifier.widthIn(max = MaxSettingsContentWidth)
+                                )
                             }
                             item(key = "card-ui") {
                                 val bottomBarSelectedLabel = when (uiPreferences.bottomBarStyle) {
                                     BottomBarStyle.FOLLOW_STYLE -> {
                                         val resolved = if (resolveUseFloatingBottomBar(uiPreferences.style, uiPreferences.bottomBarStyle)) {
-                                            "悬浮"
+                                            stringResource(R.string.bottom_bar_short_floating)
                                         } else {
-                                            "固定"
+                                            stringResource(R.string.bottom_bar_short_docked)
                                         }
-                                        "跟随 ($resolved)"
+                                        stringResource(R.string.bottom_bar_follow_format, resolved)
                                     }
-                                    BottomBarStyle.FLOATING, BottomBarStyle.DOCKED -> uiPreferences.bottomBarStyle.label
+                                    BottomBarStyle.FLOATING, BottomBarStyle.DOCKED -> stringResource(uiPreferences.bottomBarStyle.labelRes)
                                 }
-                                PreferenceGroupCard {
+                                PreferenceGroupCard(
+                                    modifier = Modifier.widthIn(max = MaxSettingsContentWidth)
+                                ) {
                                     PreferenceDropdownItem(
                                         title = stringResource(R.string.label_ui_style),
                                         summary = stringResource(R.string.summary_ui_style),
-                                        selectedValue = uiPreferences.style.label,
+                                        selectedValue = stringResource(uiPreferences.style.labelRes),
                                         icon = Icons.Outlined.Palette,
                                         onClick = { showStyleDialog = true }
                                     )
@@ -575,6 +660,7 @@ fun SettingsScreen(
                                         title = stringResource(R.string.label_bottom_bar_style),
                                         summary = stringResource(R.string.summary_bottom_bar_style),
                                         selectedValue = bottomBarSelectedLabel,
+                                        icon = Icons.Outlined.ViewAgenda,
                                         onClick = { showBottomBarStyleDialog = true }
                                     )
 
@@ -583,7 +669,8 @@ fun SettingsScreen(
                                     PreferenceDropdownItem(
                                         title = stringResource(R.string.label_theme_mode),
                                         summary = stringResource(R.string.summary_theme_mode),
-                                        selectedValue = uiPreferences.themeMode.label,
+                                        selectedValue = stringResource(uiPreferences.themeMode.labelRes),
+                                        icon = Icons.Outlined.DarkMode,
                                         onClick = { showThemeModeDialog = true }
                                     )
                                 }
@@ -594,17 +681,20 @@ fun SettingsScreen(
 
                 SettingsSubPage.MCDN -> {
                     AcceleratorPage(
-                        title = "MCDN 策略配置",
+                        title = stringResource(R.string.label_mcdn_settings),
+                        useCompactTopBar = true,
                         navigationIcon = {
                             IconButton(onClick = { currentSubPage = SettingsSubPage.MAIN }) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = "返回设置"
+                                    contentDescription = stringResource(R.string.action_back_to_settings)
                                 )
                             }
                         }
                     ) { pagePadding, scrollBehavior ->
+                        val requiresMcdnProxySummary = stringResource(R.string.summary_requires_mcdn_proxy)
                         LazyColumn(
+                            horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(pagePadding)
@@ -618,13 +708,22 @@ fun SettingsScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             item(key = "header-mcdn-relay") {
-                                PreferenceGroupTitle("MCDN 边缘节点中继与调度")
+                                PreferenceGroupTitle(
+                                    title = stringResource(R.string.group_mcdn_relay),
+                                    modifier = Modifier.widthIn(max = MaxSettingsContentWidth)
+                                )
                             }
                             item(key = "card-mcdn-relay") {
-                                PreferenceGroupCard {
+                                PreferenceGroupCard(
+                                    modifier = Modifier.widthIn(max = MaxSettingsContentWidth)
+                                ) {
                                     PreferenceSwitchItem(
                                         title = stringResource(R.string.label_enable_mcdn_proxy),
-                                        summary = stringResource(R.string.summary_enable_mcdn_proxy),
+                                        summary = if (config.enabled) {
+                                            stringResource(R.string.summary_enable_mcdn_proxy)
+                                        } else {
+                                            requiresModuleEnabledSummary
+                                        },
                                         checked = config.proxyMcdn,
                                         onCheckedChange = { onConfigChange(config.copy(proxyMcdn = it)) },
                                         icon = Icons.AutoMirrored.Outlined.AltRoute,
@@ -634,16 +733,21 @@ fun SettingsScreen(
                                     PreferenceDivider()
 
                                     val currentProxyLabel = when (config.proxyHost) {
-                                        "proxy-tf-all-ws.bilivideo.com" -> "网宿"
-                                        "proxy-tf-all-tx.bilivideo.com" -> "腾讯云"
-                                        "proxy-tf-all-hw.bilivideo.com" -> "华为云"
+                                        "proxy-tf-all-ws.bilivideo.com" -> stringResource(R.string.proxy_short_ws)
+                                        "proxy-tf-all-tx.bilivideo.com" -> stringResource(R.string.proxy_short_tx)
+                                        "proxy-tf-all-hw.bilivideo.com" -> stringResource(R.string.proxy_short_hw)
                                         else -> config.proxyHost.substringBefore('.').removePrefix("proxy-")
                                     }
 
                                     PreferenceDropdownItem(
                                         title = stringResource(R.string.label_proxy_host),
-                                        summary = "当前中继: ${config.proxyHost}",
+                                        summary = when {
+                                            !config.enabled -> requiresModuleEnabledSummary
+                                            !config.proxyMcdn -> requiresMcdnProxySummary
+                                            else -> stringResource(R.string.summary_proxy_host_format, config.proxyHost)
+                                        },
                                         selectedValue = currentProxyLabel,
+                                        icon = Icons.Outlined.Dns,
                                         onClick = { showProxyHostDialog = true },
                                         enabled = config.enabled && config.proxyMcdn
                                     )
@@ -651,16 +755,26 @@ fun SettingsScreen(
                                     PreferenceDivider()
 
                                     val normalizedStrategy = BiliAcceleratorCore.normalizeMcdnStrategy(config.mcdnStrategy)
-                                    val currentMcdnStrategyLabel = when (normalizedStrategy) {
-                                        "proxy-all" -> "中继全部 (proxy-all)"
-                                        "proxy-v1" -> "仅中继资源 (/v1/resource/)"
+                                    val currentMcdnStrategyFull = when (normalizedStrategy) {
+                                        "proxy-all" -> stringResource(R.string.mcdn_strategy_all_full)
+                                        "proxy-v1" -> stringResource(R.string.mcdn_strategy_v1_full)
+                                        else -> normalizedStrategy
+                                    }
+                                    val currentMcdnStrategyShort = when (normalizedStrategy) {
+                                        "proxy-all" -> stringResource(R.string.mcdn_strategy_all_short)
+                                        "proxy-v1" -> stringResource(R.string.mcdn_strategy_v1_short)
                                         else -> normalizedStrategy
                                     }
 
                                     PreferenceDropdownItem(
-                                        title = "MCDN 调度策略",
-                                        summary = "当前策略: $currentMcdnStrategyLabel",
-                                        selectedValue = currentMcdnStrategyLabel.substringBefore(" ("),
+                                        title = stringResource(R.string.label_mcdn_strategy),
+                                        summary = when {
+                                            !config.enabled -> requiresModuleEnabledSummary
+                                            !config.proxyMcdn -> requiresMcdnProxySummary
+                                            else -> stringResource(R.string.summary_mcdn_strategy_format, currentMcdnStrategyFull)
+                                        },
+                                        selectedValue = currentMcdnStrategyShort,
+                                        icon = Icons.Outlined.Tune,
                                         onClick = { showMcdnStrategyDialog = true },
                                         enabled = config.enabled && config.proxyMcdn
                                     )
@@ -672,17 +786,21 @@ fun SettingsScreen(
 
                 SettingsSubPage.BTR -> {
                     AcceleratorPage(
-                        title = "BTR 并发切片加速",
+                        title = stringResource(R.string.label_btr_settings),
+                        useCompactTopBar = true,
                         navigationIcon = {
                             IconButton(onClick = { currentSubPage = SettingsSubPage.MAIN }) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = "返回设置"
+                                    contentDescription = stringResource(R.string.action_back_to_settings)
                                 )
                             }
                         }
                     ) { pagePadding, scrollBehavior ->
+                        val requiresBtrSummary = stringResource(R.string.summary_requires_btr_enabled)
+                        val btrSubEnabled = config.enabled && config.enableBtr
                         LazyColumn(
+                            horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(pagePadding)
@@ -696,27 +814,39 @@ fun SettingsScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             item(key = "header-btr-main") {
-                                PreferenceGroupTitle("BTR 多线程并发调度核心")
+                                PreferenceGroupTitle(
+                                    title = stringResource(R.string.group_btr_main),
+                                    modifier = Modifier.widthIn(max = MaxSettingsContentWidth)
+                                )
                             }
                             item(key = "card-btr-main") {
-                                PreferenceGroupCard {
+                                PreferenceGroupCard(
+                                    modifier = Modifier.widthIn(max = MaxSettingsContentWidth)
+                                ) {
                                     PreferenceSwitchItem(
-                                        title = "BTR 多线程并发切片加速",
-                                        summary = "通过本地回环代理并发拉取 Range 分片并执行多源 CDN 智能调度",
+                                        title = stringResource(R.string.label_btr_enable),
+                                        summary = if (config.enabled) {
+                                            stringResource(R.string.summary_btr_enable)
+                                        } else {
+                                            requiresModuleEnabledSummary
+                                        },
                                         checked = config.enableBtr,
                                         onCheckedChange = { onConfigChange(config.copy(enableBtr = it)) },
-                                        icon = Icons.Outlined.Bolt,
                                         enabled = config.enabled
                                     )
 
                                     PreferenceDivider()
 
                                     PreferenceSwitchItem(
-                                        title = "BTR 自动动态线程调节",
-                                        summary = "开播与拖动进度条时自动冲刺提速，缓冲充足后平滑回落以降低功耗",
+                                        title = stringResource(R.string.label_btr_auto_concurrency),
+                                        summary = when {
+                                            !config.enabled -> requiresModuleEnabledSummary
+                                            !config.enableBtr -> requiresBtrSummary
+                                            else -> stringResource(R.string.summary_btr_auto_concurrency)
+                                        },
                                         checked = config.btrAutoConcurrency,
                                         onCheckedChange = { onConfigChange(config.copy(btrAutoConcurrency = it)) },
-                                        enabled = config.enabled && config.enableBtr
+                                        enabled = btrSubEnabled
                                     )
 
                                     PreferenceDivider()
@@ -724,15 +854,22 @@ fun SettingsScreen(
                                     var sliderConcurrency by remember(config.btrConcurrency) {
                                         mutableIntStateOf(config.btrConcurrency.coerceIn(2, 16))
                                     }
-                                    val concurrencyDesc = "$sliderConcurrency 线程"
-                                    val concurrencySummary = if (config.btrAutoConcurrency) {
-                                        "最高并发上限: $concurrencyDesc (在 2~$concurrencyDesc 间自适应调节)"
-                                    } else {
-                                        "固定并发: $concurrencyDesc"
+                                    val concurrencyDesc = stringResource(R.string.btr_thread_value_format, sliderConcurrency)
+                                    val concurrencySummary = when {
+                                        !config.enabled -> requiresModuleEnabledSummary
+                                        !config.enableBtr -> requiresBtrSummary
+                                        config.btrAutoConcurrency -> stringResource(
+                                            R.string.btr_concurrency_auto_summary_format,
+                                            concurrencyDesc
+                                        )
+                                        else -> stringResource(
+                                            R.string.btr_concurrency_fixed_summary_format,
+                                            concurrencyDesc
+                                        )
                                     }
 
                                     PreferenceSliderItem(
-                                        title = "BTR 并发线程数",
+                                        title = stringResource(R.string.label_btr_concurrency),
                                         summary = concurrencySummary,
                                         value = sliderConcurrency.toFloat(),
                                         onValueChange = { newVal ->
@@ -747,8 +884,8 @@ fun SettingsScreen(
                                         steps = 13,
                                         showKeyPoints = true,
                                         keyPoints = listOf(2f, 4f, 6f, 8f, 12f, 16f),
-                                        valueLabel = "$sliderConcurrency 线程",
-                                        enabled = config.enabled && config.enableBtr
+                                        valueLabel = concurrencyDesc,
+                                        enabled = btrSubEnabled
                                     )
 
                                     PreferenceDivider()
@@ -756,17 +893,19 @@ fun SettingsScreen(
                                     var sliderPoolSize by remember(config.btrCdnPoolSize) {
                                         mutableIntStateOf(config.btrCdnPoolSize.coerceIn(1, 32))
                                     }
-                                    val poolSummary = when (sliderPoolSize) {
-                                        1 -> "1 个节点 · 仅单源拉取，不进行多源并发调度"
-                                        in 2..3 -> "$sliderPoolSize 个节点 · 基础多源互备，低握手开销"
-                                        in 4..6 -> "$sliderPoolSize 个节点 · 骨干云厂商节点均衡并发"
-                                        8 -> "8 个节点 · 推荐配置，官方多源全量并发拉取"
-                                        in 9..12 -> "$sliderPoolSize 个节点 · 深度竞速，含全国混流节点"
-                                        else -> "$sliderPoolSize 个节点 · 极限全量并发，极高吞吐 (全池竞速)"
+                                    val poolSummary = when {
+                                        !config.enabled -> requiresModuleEnabledSummary
+                                        !config.enableBtr -> requiresBtrSummary
+                                        sliderPoolSize == 1 -> stringResource(R.string.btr_pool_desc_1)
+                                        sliderPoolSize in 2..3 -> stringResource(R.string.btr_pool_desc_low_format, sliderPoolSize)
+                                        sliderPoolSize in 4..6 -> stringResource(R.string.btr_pool_desc_mid_format, sliderPoolSize)
+                                        sliderPoolSize == 8 -> stringResource(R.string.btr_pool_desc_8)
+                                        sliderPoolSize in 9..12 -> stringResource(R.string.btr_pool_desc_high_format, sliderPoolSize)
+                                        else -> stringResource(R.string.btr_pool_desc_max_format, sliderPoolSize)
                                     }
 
                                     PreferenceSliderItem(
-                                        title = "并发 CDN 节点池",
+                                        title = stringResource(R.string.label_btr_cdn_pool),
                                         summary = poolSummary,
                                         value = sliderPoolSize.toFloat(),
                                         onValueChange = { newVal ->
@@ -781,31 +920,36 @@ fun SettingsScreen(
                                         steps = 30,
                                         showKeyPoints = true,
                                         keyPoints = listOf(1f, 4f, 8f, 12f, 16f, 24f, 32f),
-                                        valueLabel = "$sliderPoolSize 个节点",
-                                        enabled = config.enabled && config.enableBtr
+                                        valueLabel = stringResource(R.string.btr_pool_value_format, sliderPoolSize),
+                                        enabled = btrSubEnabled
                                     )
 
                                     PreferenceDivider()
 
                                     PreferenceActionItem(
-                                        title = "自定义 CDN 节点池",
-                                        summary = if (config.customCdnPool.isEmpty()) {
-                                            "未自定义 (使用系统默认 CDN 节点池)"
-                                        } else {
-                                            "已配置 ${config.customCdnPool.size} 个自定义节点"
+                                        title = stringResource(R.string.label_custom_cdn_pool),
+                                        summary = when {
+                                            !config.enabled -> requiresModuleEnabledSummary
+                                            !config.enableBtr -> requiresBtrSummary
+                                            config.customCdnPool.isEmpty() -> stringResource(R.string.summary_custom_cdn_empty)
+                                            else -> stringResource(R.string.summary_custom_cdn_count_format, config.customCdnPool.size)
                                         },
                                         onClick = { showCustomCdnDialog = true },
-                                        enabled = config.enabled && config.enableBtr
+                                        enabled = btrSubEnabled
                                     )
 
                                     PreferenceDivider()
 
                                     PreferenceSwitchItem(
-                                        title = "BTR 自适应切片尺寸",
-                                        summary = "按视频码率与体积动态匹配 256KB~2MB 切片，兼顾秒开与高吞吐",
+                                        title = stringResource(R.string.label_btr_auto_chunk),
+                                        summary = when {
+                                            !config.enabled -> requiresModuleEnabledSummary
+                                            !config.enableBtr -> requiresBtrSummary
+                                            else -> stringResource(R.string.summary_btr_auto_chunk)
+                                        },
                                         checked = config.btrAutoChunkSize,
                                         onCheckedChange = { onConfigChange(config.copy(btrAutoChunkSize = it)) },
-                                        enabled = config.enabled && config.enableBtr
+                                        enabled = btrSubEnabled
                                     )
 
                                     PreferenceDivider()
@@ -815,18 +959,26 @@ fun SettingsScreen(
                                         mutableIntStateOf(chunkOptions.indexOf(config.btrChunkSizeKb).let { if (it >= 0) it else 1 })
                                     }
                                     val displayChunkSizeKb = chunkOptions[sliderChunkIdx.coerceIn(0, chunkOptions.lastIndex)]
+                                    val chunkValueLabel = stringResource(R.string.btr_chunk_value_format, displayChunkSizeKb)
                                     val chunkSizeDesc = when (displayChunkSizeKb) {
-                                        512 -> "512 KB (标准均衡推荐)"
-                                        else -> "$displayChunkSizeKb KB"
+                                        512 -> stringResource(R.string.btr_chunk_recommended_512)
+                                        else -> chunkValueLabel
                                     }
-                                    val chunkSizeSummary = if (config.btrAutoChunkSize) {
-                                        "标准档基准: $chunkSizeDesc (按文件体积在 256KB~2048KB 间比例缩放)"
-                                    } else {
-                                        "固定分片大小: $chunkSizeDesc"
+                                    val chunkSizeSummary = when {
+                                        !config.enabled -> requiresModuleEnabledSummary
+                                        !config.enableBtr -> requiresBtrSummary
+                                        config.btrAutoChunkSize -> stringResource(
+                                            R.string.btr_chunk_auto_summary_format,
+                                            chunkSizeDesc
+                                        )
+                                        else -> stringResource(
+                                            R.string.btr_chunk_fixed_summary_format,
+                                            chunkSizeDesc
+                                        )
                                     }
 
                                     PreferenceSliderItem(
-                                        title = "基准分片大小",
+                                        title = stringResource(R.string.label_btr_chunk_size),
                                         summary = chunkSizeSummary,
                                         value = sliderChunkIdx.toFloat(),
                                         onValueChange = { newIdx ->
@@ -842,34 +994,47 @@ fun SettingsScreen(
                                         steps = 2,
                                         showKeyPoints = true,
                                         keyPoints = listOf(0f, 1f, 2f, 3f),
-                                        valueLabel = "$displayChunkSizeKb KB",
-                                        enabled = config.enabled && config.enableBtr
+                                        valueLabel = chunkValueLabel,
+                                        enabled = btrSubEnabled
                                     )
                                 }
                             }
 
                             item(key = "header-btr-scenarios") {
-                                PreferenceGroupTitle("专项场景加速与调度")
+                                PreferenceGroupTitle(
+                                    title = stringResource(R.string.group_btr_scenarios),
+                                    modifier = Modifier.widthIn(max = MaxSettingsContentWidth)
+                                )
                             }
 
                             item(key = "card-btr-scenarios") {
-                                PreferenceGroupCard {
+                                PreferenceGroupCard(
+                                    modifier = Modifier.widthIn(max = MaxSettingsContentWidth)
+                                ) {
                                     PreferenceSwitchItem(
-                                        title = "剧集加速专属模式",
-                                        summary = "针对番剧、电影、纪录片等 PGC 内容启用专属多源并发与兼容模式调度",
+                                        title = stringResource(R.string.label_btr_episode),
+                                        summary = when {
+                                            !config.enabled -> requiresModuleEnabledSummary
+                                            !config.enableBtr -> requiresBtrSummary
+                                            else -> stringResource(R.string.summary_btr_episode)
+                                        },
                                         checked = config.enableEpisodeAcceleration,
                                         onCheckedChange = { onConfigChange(config.copy(enableEpisodeAcceleration = it)) },
-                                        enabled = config.enabled && config.enableBtr
+                                        enabled = btrSubEnabled
                                     )
 
                                     PreferenceDivider()
 
                                     PreferenceSwitchItem(
-                                        title = "直播流多源并发拉取 (实验性)",
-                                        summary = "对直播分片与流地址执行多源并发拉取与竞速优选",
+                                        title = stringResource(R.string.label_btr_live),
+                                        summary = when {
+                                            !config.enabled -> requiresModuleEnabledSummary
+                                            !config.enableBtr -> requiresBtrSummary
+                                            else -> stringResource(R.string.summary_btr_live)
+                                        },
                                         checked = config.enableLiveAcceleration,
                                         onCheckedChange = { onConfigChange(config.copy(enableLiveAcceleration = it)) },
-                                        enabled = config.enabled && config.enableBtr
+                                        enabled = btrSubEnabled
                                     )
                                 }
                             }
@@ -919,7 +1084,7 @@ private fun SingleChoiceDialog(
                         Spacer(Modifier.width(4.dp))
                         Text(
                             text = text,
-                            fontSize = 14.sp,
+                            style = MaterialTheme.typography.bodyLarge,
                             modifier = Modifier.padding(start = 8.dp)
                         )
                     }
@@ -949,21 +1114,23 @@ private fun CustomCdnPoolDialog(
     var validationError by rememberSaveable {
         mutableStateOf<String?>(null)
     }
+    val errorFormat = stringResource(R.string.custom_cdn_error_format)
+    val errorMoreFormat = stringResource(R.string.custom_cdn_error_more_format)
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("自定义 CDN 节点池") },
+        title = { Text(stringResource(R.string.label_custom_cdn_pool)) },
         text = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "每行填写一个 B 站官方 CDN 域名（.bilivideo.com/.cn/.net）。留空则自动使用官方推荐的默认骨干 CDN 节点池。",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 8.dp)
+                    text = stringResource(R.string.custom_cdn_helper),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 OutlinedTextField(
                     value = textValue,
@@ -971,18 +1138,36 @@ private fun CustomCdnPoolDialog(
                         textValue = it
                         validationError = null
                     },
+                    label = { Text(stringResource(R.string.custom_cdn_label)) },
                     isError = validationError != null,
                     supportingText = validationError?.let { err -> { Text(err) } },
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                        fontFamily = FontFamily.Monospace
+                    ),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.None,
+                        autoCorrectEnabled = false,
+                        keyboardType = KeyboardType.Uri,
+                        imeAction = ImeAction.Default
+                    ),
                     minLines = 4,
                     maxLines = 8,
                     modifier = Modifier.fillMaxWidth(),
                     placeholder = {
                         Text(
-                            "例:\nupos-sz-mirrorcos.bilivideo.com\nupos-sz-mirrorali.bilivideo.com",
-                            fontSize = 12.sp
+                            text = stringResource(R.string.custom_cdn_placeholder),
+                            style = MaterialTheme.typography.bodySmall
                         )
                     }
                 )
+                if (customPool.isNotEmpty()) {
+                    OutlinedButton(
+                        onClick = { onSave(emptyList()) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(stringResource(R.string.action_restore_default))
+                    }
+                }
             }
         },
         confirmButton = {
@@ -994,26 +1179,19 @@ private fun CustomCdnPoolDialog(
                 val invalid = parsed.filter { (_, host) -> !BiliAcceleratorCore.isValidCustomCdnHost(host, proxyHost) }
                 if (invalid.isNotEmpty()) {
                     val preview = invalid.take(2).joinToString(", ") { it.first }
-                    val suffix = if (invalid.size > 2) " 等 ${invalid.size} 项" else ""
-                    validationError = "包含无效或非官方 CDN 域名：$preview$suffix"
+                    val suffix = if (invalid.size > 2) String.format(errorMoreFormat, invalid.size) else ""
+                    validationError = String.format(errorFormat, preview, suffix)
                     return@TextButton
                 }
                 val hosts = parsed.map { it.second }.distinct()
                 onSave(hosts)
             }) {
-                Text("保存")
+                Text(stringResource(R.string.dialog_save))
             }
         },
         dismissButton = {
-            Row {
-                if (customPool.isNotEmpty()) {
-                    TextButton(onClick = { onSave(emptyList()) }) {
-                        Text("恢复默认")
-                    }
-                }
-                TextButton(onClick = onDismiss) {
-                    Text(stringResource(R.string.dialog_cancel))
-                }
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.dialog_cancel))
             }
         },
         shape = RoundedCornerShape(LocalUiStyle.current.dialogCornerRadius())
@@ -1027,9 +1205,9 @@ private fun ProxyHostDialog(
     onDismiss: () -> Unit
 ) {
     val presets = listOf(
-        "proxy-tf-all-ws.bilivideo.com" to "网宿 CDN (默认)",
-        "proxy-tf-all-tx.bilivideo.com" to "腾讯云 CDN",
-        "proxy-tf-all-hw.bilivideo.com" to "华为云 CDN"
+        "proxy-tf-all-ws.bilivideo.com" to stringResource(R.string.proxy_preset_ws),
+        "proxy-tf-all-tx.bilivideo.com" to stringResource(R.string.proxy_preset_tx),
+        "proxy-tf-all-hw.bilivideo.com" to stringResource(R.string.proxy_preset_hw)
     )
     val presetIndex = presets.indexOfFirst { it.first == currentHost }
     val isPreset = presetIndex >= 0
@@ -1042,10 +1220,32 @@ private fun ProxyHostDialog(
     var validationError by rememberSaveable {
         mutableStateOf<String?>(null)
     }
+    val customInputFocusRequester = remember { FocusRequester() }
+    val customHostErrorMessage = stringResource(R.string.proxy_custom_error)
+
+    LaunchedEffect(selectedPresetIndex) {
+        if (selectedPresetIndex == presets.size) {
+            runCatching { customInputFocusRequester.requestFocus() }
+        }
+    }
+
+    fun submitSelection() {
+        val chosenHost = if (selectedPresetIndex in presets.indices) {
+            presets[selectedPresetIndex].first
+        } else {
+            val cleaned = BiliAcceleratorCore.normalizeHost(customHost)
+            if (!BiliAcceleratorCore.isValidProxyHost(cleaned)) {
+                validationError = customHostErrorMessage
+                return
+            }
+            cleaned
+        }
+        onSelect(chosenHost)
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("MCDN 中继代理节点") },
+        title = { Text(stringResource(R.string.label_proxy_host)) },
         text = {
             Column(
                 modifier = Modifier
@@ -1074,10 +1274,12 @@ private fun ProxyHostDialog(
                                 onClick = null
                             )
                             Column(modifier = Modifier.padding(start = 8.dp)) {
-                                Text(text = label, fontSize = 14.sp)
+                                Text(text = label, style = MaterialTheme.typography.titleSmall)
                                 Text(
                                     text = host,
-                                    fontSize = 12.sp,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = FontFamily.Monospace
+                                    ),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -1101,8 +1303,8 @@ private fun ProxyHostDialog(
                             onClick = null
                         )
                         Text(
-                            text = "自定义中继域名",
-                            fontSize = 14.sp,
+                            text = stringResource(R.string.proxy_custom_option),
+                            style = MaterialTheme.typography.titleSmall,
                             modifier = Modifier.padding(start = 8.dp)
                         )
                     }
@@ -1115,32 +1317,39 @@ private fun ProxyHostDialog(
                             customHost = it
                             validationError = null
                         },
+                        label = { Text(stringResource(R.string.proxy_custom_label)) },
                         isError = validationError != null,
                         supportingText = validationError?.let { err -> { Text(err) } },
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            fontFamily = FontFamily.Monospace
+                        ),
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.None,
+                            autoCorrectEnabled = false,
+                            keyboardType = KeyboardType.Uri,
+                            imeAction = ImeAction.Done
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onDone = { submitSelection() }
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .focusRequester(customInputFocusRequester)
                             .padding(horizontal = 4.dp, vertical = 6.dp),
-                        placeholder = { Text("例: proxy-tf-all-ws.bilivideo.com", fontSize = 13.sp) },
+                        placeholder = {
+                            Text(
+                                text = stringResource(R.string.proxy_custom_placeholder),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        },
                         singleLine = true
                     )
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                val chosenHost = if (selectedPresetIndex in presets.indices) {
-                    presets[selectedPresetIndex].first
-                } else {
-                    val cleaned = BiliAcceleratorCore.normalizeHost(customHost)
-                    if (!BiliAcceleratorCore.isValidProxyHost(cleaned)) {
-                        validationError = "请输入有效的 B 站官方中继域名（如 proxy-tf-all-ws.bilivideo.com）"
-                        return@TextButton
-                    }
-                    cleaned
-                }
-                onSelect(chosenHost)
-            }) {
-                Text("确定")
+            TextButton(onClick = { submitSelection() }) {
+                Text(stringResource(R.string.dialog_ok))
             }
         },
         dismissButton = {
@@ -1160,13 +1369,13 @@ private fun McdnStrategyDialog(
 ) {
     val normalizedStrategy = BiliAcceleratorCore.normalizeMcdnStrategy(currentStrategy)
     val strategies = listOf(
-        "proxy-all" to ("中继代理全部 (默认推荐)" to "通过云厂商官方 CDN 中继所有 MCDN 节点"),
-        "proxy-v1" to ("仅中继资源接口 (/v1/resource/)" to "仅对资源接口走官方中继代理，其余中继节点原样直连避免 403")
+        "proxy-all" to (stringResource(R.string.mcdn_strategy_all_title) to stringResource(R.string.mcdn_strategy_all_desc)),
+        "proxy-v1" to (stringResource(R.string.mcdn_strategy_v1_title) to stringResource(R.string.mcdn_strategy_v1_desc))
     )
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("MCDN 调度策略") },
+        title = { Text(stringResource(R.string.label_mcdn_strategy)) },
         text = {
             Column(
                 modifier = Modifier
@@ -1194,10 +1403,14 @@ private fun McdnStrategyDialog(
                             onClick = null
                         )
                         Column(modifier = Modifier.padding(start = 8.dp)) {
-                            Text(text = label, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Medium
+                            )
                             Text(
                                 text = desc,
-                                fontSize = 12.sp,
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }

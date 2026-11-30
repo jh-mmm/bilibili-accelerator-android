@@ -1,6 +1,8 @@
 package io.github.jh_mmm.biliaccelerator.ui.dashboard
 
 import android.app.Activity
+import android.content.Context
+import android.content.Intent
 import android.os.Process
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -35,13 +37,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import io.github.jh_mmm.biliaccelerator.R
+import io.github.jh_mmm.biliaccelerator.core.BiliAcceleratorCore
 import io.github.jh_mmm.biliaccelerator.core.StatsManager
 import io.github.jh_mmm.biliaccelerator.core.StatsSnapshot
 import io.github.jh_mmm.biliaccelerator.hook.HookStatusTracker
@@ -58,6 +62,20 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+
+private fun restartApplicationProcess(context: Context) {
+    val launchComponent = context.packageManager
+        .getLaunchIntentForPackage(context.packageName)
+        ?.component
+    if (launchComponent != null) {
+        val restartIntent = Intent.makeRestartActivityTask(launchComponent)
+        runCatching { context.startActivity(restartIntent) }
+        Runtime.getRuntime().exit(0)
+    } else {
+        (context as? Activity)?.finishAffinity()
+        Process.killProcess(Process.myPid())
+    }
+}
 
 @Composable
 fun StatusDetailDialog(
@@ -89,9 +107,13 @@ fun StatusDetailDialog(
             Instant.ofEpochMilli(snapshot.lastHeartbeatTimestamp),
             ZoneId.systemDefault()
         ).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
-        if (hasRecentHeartbeat) "$formatted (活跃)" else "$formatted (已超时离线)"
+        if (hasRecentHeartbeat) {
+            stringResource(R.string.diag_hb_active_format, formatted)
+        } else {
+            stringResource(R.string.diag_hb_offline_format, formatted)
+        }
     } else {
-        "暂无记录"
+        stringResource(R.string.diag_hb_none)
     }
 
     val statusIcon = when (state) {
@@ -110,8 +132,8 @@ fun StatusDetailDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "模块状态与诊断",
-                fontSize = 18.sp,
+                text = stringResource(R.string.title_status_detail),
+                style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
         },
@@ -134,104 +156,128 @@ fun StatusDetailDialog(
                     )
                     Text(
                         text = when (state) {
-                            ActivationState.ACTIVE_EFFECTIVE -> "运行状态：已生效 (运行正常)"
-                            ActivationState.ACTIVE_HEARTBEAT -> "运行状态：等待拦截 (等待流量)"
-                            ActivationState.INACTIVE -> "运行状态：未激活"
+                            ActivationState.ACTIVE_EFFECTIVE -> stringResource(R.string.diag_status_effective)
+                            ActivationState.ACTIVE_HEARTBEAT -> stringResource(R.string.diag_status_heartbeat)
+                            ActivationState.INACTIVE -> stringResource(R.string.diag_status_inactive)
                         },
+                        style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.sp,
                         color = statusColor
                     )
                 }
 
                 Spacer(Modifier.height(6.dp))
+                val clientPkg = snapshot.clientPackage
+                val versionFallback = stringResource(R.string.diag_version_ready)
+                val defaultClientName = stringResource(R.string.diag_default_client_name)
+                val statusDescription = when (state) {
+                    ActivationState.ACTIVE_EFFECTIVE -> stringResource(
+                        R.string.diag_desc_effective_format,
+                        snapshot.totalRewrites
+                    )
+                    ActivationState.ACTIVE_HEARTBEAT -> {
+                        val clientName = if (!clientPkg.isNullOrEmpty()) {
+                            "$clientPkg (v${snapshot.clientVersion ?: versionFallback})"
+                        } else if (snapshot.hasTargetScope) {
+                            snapshot.frameworkScope
+                                .filter { BiliAcceleratorCore.isTargetPackage(it) }
+                                .joinToString(", ")
+                        } else {
+                            defaultClientName
+                        }
+                        stringResource(R.string.diag_desc_heartbeat_format, clientName)
+                    }
+                    ActivationState.INACTIVE -> {
+                        if (isServiceBound && snapshot.hasQueriedScope && !snapshot.hasTargetScope) {
+                            val scopeListDesc = if (snapshot.frameworkScope.isEmpty()) {
+                                stringResource(R.string.diag_scope_empty_hint)
+                            } else {
+                                stringResource(
+                                    R.string.diag_scope_checked_hint_format,
+                                    snapshot.frameworkScope.joinToString(", ")
+                                )
+                            }
+                            stringResource(R.string.diag_inactive_no_scope_guide_format, scopeListDesc)
+                        } else {
+                            stringResource(R.string.diag_inactive_not_bound_guide)
+                        }
+                    }
+                }
                 Text(
-                    text = when (state) {
-                        ActivationState.ACTIVE_EFFECTIVE ->
-                            "已成功拦截并加速视频播放，累计完成 ${snapshot.totalRewrites} 次视频流重定向。"
-                        ActivationState.ACTIVE_HEARTBEAT -> {
-                            val clientName = if (!snapshot.clientPackage.isNullOrEmpty()) {
-                                "${snapshot.clientPackage} (v${snapshot.clientVersion ?: "就绪"})"
-                            } else if (snapshot.hasTargetScope) {
-                                snapshot.frameworkScope
-                                    .filter { io.github.jh_mmm.biliaccelerator.core.BiliAcceleratorCore.isTargetPackage(it) }
-                                    .joinToString(", ")
-                            } else {
-                                "哔哩哔哩客户端"
-                            }
-                            "监控目标：$clientName\n模块已就绪并处于等待拦截状态，播放任意视频即可开始加速。"
-                        }
-                        ActivationState.INACTIVE -> {
-                            if (isServiceBound && snapshot.hasQueriedScope && !snapshot.hasTargetScope) {
-                                val scopeListDesc = if (snapshot.frameworkScope.isEmpty()) {
-                                    "（当前未勾选任何应用）"
-                                } else {
-                                    "（当前已勾选: ${snapshot.frameworkScope.joinToString(", ")}）"
-                                }
-                                "模块已成功连接框架服务，但作用域未勾选哔哩哔哩。\n\n排查指引：\n1. 打开 LSPosed 管理器，进入本模块的作用域设置；\n2. 勾选“哔哩哔哩”（支持国内版、国际版、概念版等）；\n3. 启动哔哩哔哩播放任意视频即可开始加速。\n\n$scopeListDesc"
-                            } else {
-                                "未检测到活跃框架服务连接。\n\n排查指引：\n1. 打开 LSPosed 管理器，确认本模块开关已开启；\n2. 在模块作用域中勾选“哔哩哔哩”（无需勾选本模块自身）；\n3. 若刚在 LSPosed 中开启模块，请完全重启本应用（点击下方“重启应用连接框架”按钮），以接收框架服务推送；\n4. 启动哔哩哔哩播放任意视频即可建立实时握手与加速重定向。"
-                            }
-                        }
-                    },
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    lineHeight = 18.sp
+                    text = statusDescription,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 Spacer(Modifier.height(12.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 Spacer(Modifier.height(12.dp))
 
                 // Section 2: Framework & Runtime
                 Text(
-                    text = "【框架与运行时状态】",
+                    text = stringResource(R.string.diag_section_framework),
+                    style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(Modifier.height(4.dp))
                 val frameworkDesc = when {
-                    isSelfInjected -> "已挂载 (LSPosed 作用域生效)"
-                    isServiceBound -> "已连接 (现代系统服务)"
-                    hasRecentHeartbeat && !snapshot.clientPackage.isNullOrEmpty() -> "已建立通信 (来自 ${snapshot.clientPackage})"
-                    snapshot.lastHeartbeatTimestamp > 0L -> "通信离线 (最近会话: $lastHbDesc)"
-                    else -> "未连接"
+                    isSelfInjected -> stringResource(R.string.diag_fw_self_injected)
+                    isServiceBound -> stringResource(R.string.diag_fw_service_bound)
+                    hasRecentHeartbeat && !clientPkg.isNullOrEmpty() -> stringResource(
+                        R.string.diag_fw_heartbeat_format,
+                        clientPkg
+                    )
+                    snapshot.lastHeartbeatTimestamp > 0L -> stringResource(
+                        R.string.diag_fw_offline_format,
+                        lastHbDesc
+                    )
+                    else -> stringResource(R.string.diag_fw_disconnected)
                 }
                 val scopeDesc = if (snapshot.hasQueriedScope) {
                     if (snapshot.frameworkScope.isEmpty()) {
-                        "未勾选任何应用"
+                        stringResource(R.string.diag_scope_none)
                     } else {
                         snapshot.frameworkScope.joinToString(", ")
                     }
                 } else {
-                    "未获取 (等待框架同步)"
+                    stringResource(R.string.diag_scope_pending)
+                }
+                val serviceBoundText = if (isServiceBound) {
+                    stringResource(R.string.diag_service_bound)
+                } else {
+                    stringResource(R.string.diag_service_unbound)
                 }
                 Text(
-                    text = "框架运行状态: $frameworkDesc\n框架 Service 绑定: ${if (isServiceBound) "已连接" else "未连接"}\n已勾选作用域: $scopeDesc\n最近心跳回执: $lastHbDesc",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    lineHeight = 18.sp
+                    text = stringResource(
+                        R.string.diag_framework_summary_format,
+                        frameworkDesc,
+                        serviceBoundText,
+                        scopeDesc,
+                        lastHbDesc
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 Spacer(Modifier.height(12.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 Spacer(Modifier.height(12.dp))
 
                 // Section 3: Hook Status Report
                 Text(
-                    text = "【Hook 挂载状态】",
+                    text = stringResource(R.string.diag_section_hook),
+                    style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = hookReport,
-                    fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    lineHeight = 16.sp
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = FontFamily.Monospace
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 Spacer(Modifier.height(14.dp))
@@ -259,7 +305,13 @@ fun StatusDetailDialog(
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(Modifier.width(8.dp))
-                    Text(text = if (copiedReport) "已复制诊断报告" else "复制诊断报告")
+                    Text(
+                        text = if (copiedReport) {
+                            stringResource(R.string.btn_copy_diag_done)
+                        } else {
+                            stringResource(R.string.btn_export_diag)
+                        }
+                    )
                 }
             }
         },
@@ -267,22 +319,21 @@ fun StatusDetailDialog(
             if (needsRestartAction) {
                 TextButton(
                     onClick = {
-                        (context as? Activity)?.finishAffinity()
-                        Process.killProcess(Process.myPid())
+                        restartApplicationProcess(context)
                     }
                 ) {
-                    Text("重启应用连接框架")
+                    Text(stringResource(R.string.btn_restart_app_connect))
                 }
             } else {
                 TextButton(onClick = onDismiss) {
-                    Text("确定")
+                    Text(stringResource(R.string.dialog_ok))
                 }
             }
         },
         dismissButton = if (needsRestartAction) {
             {
                 TextButton(onClick = onDismiss) {
-                    Text("关闭")
+                    Text(stringResource(R.string.dialog_close))
                 }
             }
         } else {

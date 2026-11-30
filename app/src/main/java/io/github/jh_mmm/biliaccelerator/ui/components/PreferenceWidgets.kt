@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -77,6 +78,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
@@ -85,10 +87,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
+import io.github.jh_mmm.biliaccelerator.R
 import io.github.jh_mmm.biliaccelerator.ui.theme.LocalUiStyle
 import io.github.jh_mmm.biliaccelerator.ui.theme.acceleratorSemanticColors
 import io.github.jh_mmm.biliaccelerator.ui.theme.groupCornerRadius
@@ -104,10 +107,11 @@ fun PreferenceGroupTitle(
 ) {
     Text(
         text = title,
-        fontSize = 13.sp,
+        style = MaterialTheme.typography.labelLarge,
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.primary,
         modifier = modifier
+            .fillMaxWidth()
             .padding(start = 16.dp, top = 16.dp, bottom = 6.dp)
             .semantics { heading() }
     )
@@ -125,9 +129,9 @@ fun PreferenceGroupCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(cornerRadius),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         content = content
     )
 }
@@ -140,6 +144,7 @@ fun PreferenceSwitchItem(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
+    reserveIconSpace: Boolean = false,
     enabled: Boolean = true
 ) {
     Row(
@@ -166,11 +171,11 @@ fun PreferenceSwitchItem(
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
-                modifier = Modifier
-                    .size(24.dp)
-                    .padding(end = 4.dp)
+                modifier = Modifier.size(24.dp)
             )
             Spacer(Modifier.width(12.dp))
+        } else if (reserveIconSpace) {
+            Spacer(Modifier.width(36.dp))
         }
 
         Column(
@@ -179,7 +184,7 @@ fun PreferenceSwitchItem(
         ) {
             Text(
                 text = title,
-                fontSize = 15.sp,
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Medium,
                 color = if (enabled) {
                     MaterialTheme.colorScheme.onSurface
@@ -191,13 +196,12 @@ fun PreferenceSwitchItem(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = summary,
-                    fontSize = 12.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     color = if (enabled) {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
-                    },
-                    lineHeight = 17.sp
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.52f)
+                    }
                 )
             }
         }
@@ -220,6 +224,7 @@ fun PreferenceDropdownItem(
     modifier: Modifier = Modifier,
     summary: String? = null,
     icon: ImageVector? = null,
+    reserveIconSpace: Boolean = false,
     enabled: Boolean = true
 ) {
     Row(
@@ -242,6 +247,8 @@ fun PreferenceDropdownItem(
                 modifier = Modifier.size(24.dp)
             )
             Spacer(Modifier.width(12.dp))
+        } else if (reserveIconSpace) {
+            Spacer(Modifier.width(36.dp))
         }
 
         Column(
@@ -250,7 +257,7 @@ fun PreferenceDropdownItem(
         ) {
             Text(
                 text = title,
-                fontSize = 15.sp,
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Medium,
                 color = if (enabled) {
                     MaterialTheme.colorScheme.onSurface
@@ -262,13 +269,12 @@ fun PreferenceDropdownItem(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = summary,
-                    fontSize = 12.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     color = if (enabled) {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
-                    },
-                    lineHeight = 17.sp
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.52f)
+                    }
                 )
             }
         }
@@ -277,13 +283,16 @@ fun PreferenceDropdownItem(
 
         Text(
             text = selectedValue,
-            fontSize = 13.sp,
+            style = MaterialTheme.typography.labelLarge,
             color = if (enabled) {
                 MaterialTheme.colorScheme.primary
             } else {
                 MaterialTheme.colorScheme.primary.copy(alpha = 0.38f)
             },
-            fontWeight = FontWeight.SemiBold
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 136.dp)
         )
 
         Icon(
@@ -306,6 +315,7 @@ fun PreferenceActionItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
+    reserveIconSpace: Boolean = false,
     tintColor: Color? = null,
     enabled: Boolean = true
 ) {
@@ -327,6 +337,8 @@ fun PreferenceActionItem(
                 modifier = Modifier.size(24.dp)
             )
             Spacer(Modifier.width(12.dp))
+        } else if (reserveIconSpace) {
+            Spacer(Modifier.width(36.dp))
         }
 
         Column(
@@ -335,7 +347,7 @@ fun PreferenceActionItem(
         ) {
             Text(
                 text = title,
-                fontSize = 15.sp,
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Medium,
                 color = (tintColor ?: MaterialTheme.colorScheme.onSurface).let {
                     if (enabled) it else it.copy(alpha = 0.38f)
@@ -345,11 +357,10 @@ fun PreferenceActionItem(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = summary,
-                    fontSize = 12.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.let {
-                        if (enabled) it else it.copy(alpha = 0.38f)
-                    },
-                    lineHeight = 17.sp
+                        if (enabled) it else it.copy(alpha = 0.52f)
+                    }
                 )
             }
         }
@@ -378,6 +389,8 @@ fun PreferenceDisclosureItem(
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val reducedMotion = isReducedMotionEnabled()
+    val expandedDesc = stringResource(R.string.state_expanded)
+    val collapsedDesc = stringResource(R.string.state_collapsed)
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -389,7 +402,7 @@ fun PreferenceDisclosureItem(
                     onClick = { expanded = !expanded }
                 )
                 .semantics {
-                    stateDescription = if (expanded) "已展开" else "已折叠"
+                    stateDescription = if (expanded) expandedDesc else collapsedDesc
                 }
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -398,12 +411,12 @@ fun PreferenceDisclosureItem(
                 imageVector = Icons.Outlined.Info,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(20.dp)
             )
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(16.dp))
             Text(
                 text = title,
-                fontSize = 13.sp,
+                style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f)
@@ -423,9 +436,8 @@ fun PreferenceDisclosureItem(
         ) {
             Text(
                 text = details,
-                fontSize = 12.sp,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                lineHeight = 18.sp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
@@ -495,7 +507,7 @@ fun MiuixSlider(
     // Subtle track background darkening on press/drag
     val backgroundOverlayAlpha by animateFloatAsState(
         targetValue = if (isActive) 0.06f else 0f,
-        animationSpec = tween(150),
+        animationSpec = if (reducedMotion) snap() else tween(150),
         label = "MiuixSliderOverlayAlpha"
     )
 
@@ -513,36 +525,35 @@ fun MiuixSlider(
         }
     }
 
-    val resolveValue: (Float) -> Float = remember(valueRange, steps, keyPoints, magnetThreshold) {
-        { fraction: Float ->
+    // Check magnetic keyPoints first during pointer drag/tap, then fall back to step quantization.
+    val resolveValue: (Float, Boolean) -> Float = remember(valueRange, steps, keyPoints, magnetThreshold) {
+        { fraction: Float, applyMagnet: Boolean ->
             val clampedFraction = fraction.coerceIn(0f, 1f)
+            val rangeSpan = valueRange.endInclusive - valueRange.start
+            var magneticSnap: Float? = null
+            if (applyMagnet && keyPoints != null && keyPoints.isNotEmpty() && rangeSpan > 0f) {
+                var closestPoint = keyPoints[0]
+                var minDistance = Float.MAX_VALUE
+                for (kp in keyPoints) {
+                    val kpFraction = (kp - valueRange.start) / rangeSpan
+                    val dist = abs(kpFraction - clampedFraction)
+                    if (dist < minDistance) {
+                        minDistance = dist
+                        closestPoint = kp
+                    }
+                }
+                if (minDistance <= magnetThreshold) {
+                    magneticSnap = closestPoint
+                }
+            }
             when {
+                magneticSnap != null -> magneticSnap
                 steps > 0 -> {
                     val stepCount = steps + 1
                     val stepIndex = (clampedFraction * stepCount).roundToInt().coerceIn(0, stepCount)
-                    valueRange.start + (valueRange.endInclusive - valueRange.start) * stepIndex / stepCount
+                    valueRange.start + rangeSpan * stepIndex / stepCount
                 }
-                keyPoints != null && keyPoints.isNotEmpty() -> {
-                    val rangeSpan = valueRange.endInclusive - valueRange.start
-                    var closestPoint = keyPoints[0]
-                    var minDistance = Float.MAX_VALUE
-                    for (kp in keyPoints) {
-                        val kpFraction = (kp - valueRange.start) / rangeSpan
-                        val dist = abs(kpFraction - clampedFraction)
-                        if (dist < minDistance) {
-                            minDistance = dist
-                            closestPoint = kp
-                        }
-                    }
-                    if (minDistance <= magnetThreshold) {
-                        closestPoint
-                    } else {
-                        lerp(valueRange.start, valueRange.endInclusive, clampedFraction)
-                    }
-                }
-                else -> {
-                    lerp(valueRange.start, valueRange.endInclusive, clampedFraction)
-                }
+                else -> lerp(valueRange.start, valueRange.endInclusive, clampedFraction)
             }
         }
     }
@@ -582,7 +593,7 @@ fun MiuixSlider(
         if (!enabled) return false
         val span = valueRange.endInclusive - valueRange.start
         val fraction = if (span > 0f) ((targetValue - valueRange.start) / span).coerceIn(0f, 1f) else 0f
-        val resolved = resolveValue(fraction)
+        val resolved = resolveValue(fraction, false)
         if (resolved == coercedValue) return false
         onValueChangeState(resolved)
         triggerHapticFeedback(resolved)
@@ -590,7 +601,7 @@ fun MiuixSlider(
         return true
     }
 
-    // Accessible theming colors (>= 3:1 non-text contrast for track & thumb boundaries)
+    // Accessible theming colors (>= 3:1 non-text contrast for track, key points & thumb boundaries)
     val activeColor = if (enabled) {
         MaterialTheme.colorScheme.primary
     } else {
@@ -604,12 +615,12 @@ fun MiuixSlider(
     }
     val thumbColor = if (enabled) Color.White else Color.White.copy(alpha = 0.65f)
     val thumbStrokeColor = if (enabled) {
-        semanticColors.sliderThumbBorder
+        if (isDark) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f) else semanticColors.sliderThumbBorder
     } else {
         semanticColors.sliderThumbBorder.copy(alpha = 0.38f)
     }
-    val keyPointColor = if (isDark) Color.White.copy(alpha = 0.38f) else Color.Black.copy(alpha = 0.32f)
-    val keyPointForegroundColor = Color.White.copy(alpha = 0.85f)
+    val keyPointColor = if (isDark) Color.White.copy(alpha = 0.42f) else Color.Black.copy(alpha = 0.34f)
+    val keyPointForegroundColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = if (enabled) 0.78f else 0.45f)
     val focusRingColor = MaterialTheme.colorScheme.primary
 
     // Outer touch target enforces >= 48dp height while centering the visual track.
@@ -647,12 +658,12 @@ fun MiuixSlider(
             .then(
                 if (enabled) {
                     Modifier
-                        .pointerInput(valueRange, steps, keyPoints) {
+                        .pointerInput(valueRange, steps, keyPoints, magnetThreshold) {
                             detectTapGestures { offset ->
                                 val thumbRadius = trackHeightPx / 2f
                                 val availableWidth = (trackWidthPx - 2f * thumbRadius).coerceAtLeast(1f)
                                 val fraction = ((offset.x - thumbRadius) / availableWidth).coerceIn(0f, 1f)
-                                val newValue = resolveValue(fraction)
+                                val newValue = resolveValue(fraction, true)
                                 onValueChangeState(newValue)
                                 triggerHapticFeedback(newValue)
                                 onValueChangeFinishedState?.invoke()
@@ -666,7 +677,7 @@ fun MiuixSlider(
                                 val thumbRadius = trackHeightPx / 2f
                                 val availableWidth = (trackWidthPx - 2f * thumbRadius).coerceAtLeast(1f)
                                 val fraction = ((dragOffset - thumbRadius) / availableWidth).coerceIn(0f, 1f)
-                                val newValue = resolveValue(fraction)
+                                val newValue = resolveValue(fraction, true)
                                 onValueChangeState(newValue)
                                 triggerHapticFeedback(newValue)
                             },
@@ -676,7 +687,7 @@ fun MiuixSlider(
                                 val thumbRadius = trackHeightPx / 2f
                                 val availableWidth = (trackWidthPx - 2f * thumbRadius).coerceAtLeast(1f)
                                 val fraction = ((offset.x - thumbRadius) / availableWidth).coerceIn(0f, 1f)
-                                val newValue = resolveValue(fraction)
+                                val newValue = resolveValue(fraction, true)
                                 onValueChangeState(newValue)
                                 triggerHapticFeedback(newValue)
                             },
@@ -756,7 +767,7 @@ fun MiuixSlider(
                 // 3. Thumb Knob with high-contrast boundary stroke & ambient shadow
                 if (enabled) {
                     drawCircle(
-                        color = Color.Black.copy(alpha = 0.16f),
+                        color = Color.Black.copy(alpha = if (isDark) 0.28f else 0.16f),
                         radius = knobRadius + 1.2.dp.toPx(),
                         center = Offset(centerX, centerY + 0.8.dp.toPx())
                     )
@@ -770,7 +781,7 @@ fun MiuixSlider(
                     color = thumbStrokeColor,
                     radius = knobRadius,
                     center = Offset(centerX, centerY),
-                    style = Stroke(width = 1.dp.toPx())
+                    style = Stroke(width = if (isDark) 1.5.dp.toPx() else 1.dp.toPx())
                 )
             }
         }
@@ -788,6 +799,7 @@ fun PreferenceSliderItem(
     modifier: Modifier = Modifier,
     summary: String? = null,
     icon: ImageVector? = null,
+    reserveIconSpace: Boolean = false,
     enabled: Boolean = true,
     showKeyPoints: Boolean = false,
     keyPoints: List<Float>? = null,
@@ -814,6 +826,8 @@ fun PreferenceSliderItem(
                     modifier = Modifier.size(24.dp)
                 )
                 Spacer(Modifier.width(12.dp))
+            } else if (reserveIconSpace) {
+                Spacer(Modifier.width(36.dp))
             }
 
             Column(
@@ -822,7 +836,7 @@ fun PreferenceSliderItem(
             ) {
                 Text(
                     text = title,
-                    fontSize = 15.sp,
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Medium,
                     color = if (enabled) {
                         MaterialTheme.colorScheme.onSurface
@@ -834,13 +848,12 @@ fun PreferenceSliderItem(
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = summary,
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         color = if (enabled) {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
-                        },
-                        lineHeight = 17.sp
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.52f)
+                        }
                     )
                 }
             }
@@ -849,13 +862,17 @@ fun PreferenceSliderItem(
 
             Text(
                 text = valueLabel,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = "tnum"
+                ),
                 color = if (enabled) {
                     MaterialTheme.colorScheme.primary
                 } else {
                     MaterialTheme.colorScheme.primary.copy(alpha = 0.38f)
-                }
+                },
+                maxLines = 1,
+                softWrap = false
             )
         }
 
@@ -882,6 +899,6 @@ fun PreferenceDivider() {
     HorizontalDivider(
         modifier = Modifier.padding(horizontal = 16.dp),
         thickness = 0.6.dp,
-        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
     )
 }

@@ -11,7 +11,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
@@ -32,11 +35,12 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
 import io.github.jh_mmm.biliaccelerator.R
@@ -48,23 +52,28 @@ import io.github.jh_mmm.biliaccelerator.ui.components.PreferenceGroupTitle
 import io.github.jh_mmm.biliaccelerator.ui.theme.LocalUiStyle
 import io.github.jh_mmm.biliaccelerator.ui.theme.groupCornerRadius
 
+private val MaxAboutContentWidth = 840.dp
+
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun AboutScreen(
     versionName: String,
     versionCode: Long,
+    listState: LazyListState = rememberLazyListState(),
     bottomContentPadding: Dp = 80.dp,
     bottomBarScrollConnection: NestedScrollConnection? = null
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
     val uiStyle = LocalUiStyle.current
     val cornerRadius = uiStyle.groupCornerRadius()
+    val iconSizePx = with(density) { 72.dp.roundToPx().coerceAtLeast(144) }
 
-    val appIcon = remember(context) {
+    val appIcon = remember(context, iconSizePx) {
         runCatching {
             val drawable = ContextCompat.getDrawable(context, R.mipmap.ic_launcher)
                 ?: context.packageManager.getApplicationIcon(context.packageName)
-            drawable.toBitmap(width = 144, height = 144, config = Bitmap.Config.ARGB_8888).asImageBitmap()
+            drawable.toBitmap(width = iconSizePx, height = iconSizePx, config = Bitmap.Config.ARGB_8888).asImageBitmap()
         }.getOrNull()
     }
 
@@ -77,6 +86,8 @@ fun AboutScreen(
 
     AcceleratorPage(title = stringResource(R.string.title_about)) { pagePadding, scrollBehavior ->
         LazyColumn(
+            state = listState,
+            horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(pagePadding)
@@ -99,10 +110,12 @@ fun AboutScreen(
             // Header Card: App Info
             item(key = "app-header") {
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .widthIn(max = MaxAboutContentWidth)
+                        .fillMaxWidth(),
                     shape = RoundedCornerShape(cornerRadius),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                 ) {
                     Column(
                         modifier = Modifier
@@ -131,24 +144,26 @@ fun AboutScreen(
                         }
 
                         Text(
-                            text = "Bili Accelerator",
-                            fontSize = 20.sp,
+                            text = stringResource(R.string.app_name),
+                            style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center
                         )
 
                         Text(
-                            text = "v$versionName ($versionCode) · MIT License",
-                            fontSize = 13.sp,
+                            text = stringResource(R.string.about_version_license_format, versionName, versionCode),
+                            style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.Medium,
+                            textAlign = TextAlign.Center
                         )
 
                         Text(
-                            text = "面向哔哩哔哩客户端的原生视频流加速与 PCDN 过滤模块，提供智能 UPOS 选线与抗劣化防卡顿优化。",
-                            fontSize = 13.sp,
+                            text = stringResource(R.string.about_description),
+                            style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            lineHeight = 18.sp,
+                            textAlign = TextAlign.Center,
                             modifier = Modifier.padding(top = 4.dp)
                         )
                     }
@@ -157,13 +172,18 @@ fun AboutScreen(
 
             // Group: 项目与开源链接
             item(key = "header-links") {
-                PreferenceGroupTitle("项目与开源")
+                PreferenceGroupTitle(
+                    title = stringResource(R.string.about_group_links),
+                    modifier = Modifier.widthIn(max = MaxAboutContentWidth)
+                )
             }
             item(key = "card-links") {
-                PreferenceGroupCard {
+                PreferenceGroupCard(
+                    modifier = Modifier.widthIn(max = MaxAboutContentWidth)
+                ) {
                     PreferenceActionItem(
-                        title = "GitHub 源代码仓库",
-                        summary = "查看项目最新源码与开发进展",
+                        title = stringResource(R.string.about_link_repo_title),
+                        summary = stringResource(R.string.about_link_repo_summary),
                         icon = Icons.Outlined.Code,
                         onClick = { openUrl("https://github.com/jh-mmm/bilibili-accelerator-android") }
                     )
@@ -171,8 +191,8 @@ fun AboutScreen(
                     PreferenceDivider()
 
                     PreferenceActionItem(
-                        title = "Releases 版本发布",
-                        summary = "检查最新正式发布构建与更新日志",
+                        title = stringResource(R.string.about_link_releases_title),
+                        summary = stringResource(R.string.about_link_releases_summary),
                         icon = Icons.AutoMirrored.Outlined.OpenInNew,
                         onClick = { openUrl("https://github.com/jh-mmm/bilibili-accelerator-android/releases") }
                     )
@@ -180,8 +200,8 @@ fun AboutScreen(
                     PreferenceDivider()
 
                     PreferenceActionItem(
-                        title = "问题反馈与建议",
-                        summary = "提交 Issue 报告错误或提出建议",
+                        title = stringResource(R.string.about_link_issues_title),
+                        summary = stringResource(R.string.about_link_issues_summary),
                         icon = Icons.AutoMirrored.Outlined.HelpOutline,
                         onClick = { openUrl("https://github.com/jh-mmm/bilibili-accelerator-android/issues") }
                     )
@@ -190,13 +210,18 @@ fun AboutScreen(
 
             // Group: 鸣谢与参考项目
             item(key = "header-credits") {
-                PreferenceGroupTitle("鸣谢与参考项目")
+                PreferenceGroupTitle(
+                    title = stringResource(R.string.about_group_credits),
+                    modifier = Modifier.widthIn(max = MaxAboutContentWidth)
+                )
             }
             item(key = "card-credits") {
-                PreferenceGroupCard {
+                PreferenceGroupCard(
+                    modifier = Modifier.widthIn(max = MaxAboutContentWidth)
+                ) {
                     PreferenceActionItem(
                         title = "realzza/bilibili-accelerator",
-                        summary = "上游网页端加速逻辑与拦截规则参考",
+                        summary = stringResource(R.string.about_credit_upstream_summary),
                         icon = Icons.AutoMirrored.Outlined.OpenInNew,
                         onClick = { openUrl("https://github.com/realzza/bilibili-accelerator") }
                     )
@@ -205,7 +230,7 @@ fun AboutScreen(
 
                     PreferenceActionItem(
                         title = "MrTangLuyao/Bilibili-thread-ripper",
-                        summary = "BTR 多线程并发 Range 切片调度思路参考",
+                        summary = stringResource(R.string.about_credit_btr_summary),
                         icon = Icons.AutoMirrored.Outlined.OpenInNew,
                         onClick = { openUrl("https://github.com/MrTangLuyao/Bilibili-thread-ripper") }
                     )

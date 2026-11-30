@@ -2,7 +2,6 @@
     <style name="Theme.BiliAccelerator" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:colorPrimary">@color/bili_blue</item>
         <item name="android:windowBackground">@color/window_background</item>
-        <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">true</item>
     </style>
 </resources>

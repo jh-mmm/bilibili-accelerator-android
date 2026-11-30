@@ -7,7 +7,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -177,13 +176,11 @@ class MainActivity : ComponentActivity() {
                     onClearStats = {
                         StatsManager.clearStats(this@MainActivity)
                         refreshStats()
-                        Toast.makeText(this@MainActivity, R.string.toast_stats_cleared, Toast.LENGTH_SHORT).show()
                     },
                     onExportDiagnostic = {
                         val report = StatsManager.buildDiagnosticReport(currentConfig.value, "$versionName ($versionCode)")
                         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         clipboard.setPrimaryClip(ClipData.newPlainText("BiliAccelerator Diagnostic", report))
-                        Toast.makeText(this@MainActivity, R.string.toast_diag_copied, Toast.LENGTH_SHORT).show()
                     },
                     onRefresh = {
                         refreshStats()
@@ -220,9 +217,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun copyLogToClipboard(entry: RewriteLogEntry) {
-        val detail = "时间: ${entry.timeFormatted}\n来源: ${entry.originalHost}\n重定向至: ${entry.targetHost}\n策略: ${entry.reason}"
+        val detail = getString(
+            R.string.log_clipboard_format,
+            entry.timeFormatted,
+            entry.originalHost,
+            entry.targetHost,
+            entry.reason
+        )
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("Rewrite Log", detail))
-        Toast.makeText(this, R.string.toast_log_copied, Toast.LENGTH_SHORT).show()
     }
 }
