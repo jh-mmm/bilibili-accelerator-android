@@ -52,7 +52,6 @@ import io.github.jh_mmm.biliaccelerator.ui.navigation.TopLevelDestination
 import io.github.jh_mmm.biliaccelerator.ui.theme.LocalBottomBarStyle
 import io.github.jh_mmm.biliaccelerator.ui.theme.LocalUiStyle
 import io.github.jh_mmm.biliaccelerator.ui.theme.UiStyle
-import io.github.jh_mmm.biliaccelerator.ui.theme.acceleratorSemanticColors
 import io.github.jh_mmm.biliaccelerator.ui.theme.isReducedMotionEnabled
 import io.github.jh_mmm.biliaccelerator.ui.theme.resolveUseFloatingBottomBar
 
@@ -324,7 +323,6 @@ private fun MiuixFloatingBottomBar(
     modifier: Modifier = Modifier
 ) {
     val reducedMotion = isReducedMotionEnabled()
-    val semanticColors = acceleratorSemanticColors()
     val fontScale = LocalDensity.current.fontScale
 
     BoxWithConstraints(
@@ -368,7 +366,7 @@ private fun MiuixFloatingBottomBar(
                     val selected = dest == currentDestination
                     val pillBgColor by animateColorAsState(
                         targetValue = if (selected) {
-                            semanticColors.floatingPillSelected
+                            MaterialTheme.colorScheme.primaryContainer
                         } else {
                             Color.Transparent
                         },
@@ -381,7 +379,7 @@ private fun MiuixFloatingBottomBar(
                     )
                     val contentColor by animateColorAsState(
                         targetValue = if (selected) {
-                            MaterialTheme.colorScheme.primary
+                            MaterialTheme.colorScheme.onPrimaryContainer
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },

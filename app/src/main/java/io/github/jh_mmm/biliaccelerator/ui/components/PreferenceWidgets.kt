@@ -51,7 +51,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -94,7 +93,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import io.github.jh_mmm.biliaccelerator.R
 import io.github.jh_mmm.biliaccelerator.ui.theme.LocalUiStyle
-import io.github.jh_mmm.biliaccelerator.ui.theme.UiStyle
 import io.github.jh_mmm.biliaccelerator.ui.theme.acceleratorSemanticColors
 import io.github.jh_mmm.biliaccelerator.ui.theme.groupCornerRadius
 import io.github.jh_mmm.biliaccelerator.ui.theme.isAcceleratorDarkTheme
@@ -107,19 +105,11 @@ fun PreferenceGroupTitle(
     title: String,
     modifier: Modifier = Modifier
 ) {
-    val uiStyle = LocalUiStyle.current
-    val semanticColors = acceleratorSemanticColors()
-    val titleColor = if (uiStyle == UiStyle.MIUIX) {
-        semanticColors.sectionHeader
-    } else {
-        MaterialTheme.colorScheme.primary
-    }
-
     Text(
         text = title,
         style = MaterialTheme.typography.labelLarge,
         fontWeight = FontWeight.SemiBold,
-        color = titleColor,
+        color = MaterialTheme.colorScheme.primary,
         modifier = modifier
             .fillMaxWidth()
             .padding(start = 16.dp, top = 16.dp, bottom = 6.dp)
@@ -218,32 +208,10 @@ fun PreferenceSwitchItem(
 
         Spacer(Modifier.width(12.dp))
 
-        val uiStyle = LocalUiStyle.current
-        val semanticColors = acceleratorSemanticColors()
-        val switchColors = if (uiStyle == UiStyle.MIUIX) {
-            SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = semanticColors.miuixControlFill,
-                checkedBorderColor = Color.Transparent,
-                uncheckedThumbColor = Color.White,
-                uncheckedTrackColor = semanticColors.miuixSwitchUncheckedTrack,
-                uncheckedBorderColor = semanticColors.miuixSwitchUncheckedBorder,
-                disabledCheckedThumbColor = Color.White.copy(alpha = 0.72f),
-                disabledCheckedTrackColor = semanticColors.miuixControlFill.copy(alpha = 0.38f),
-                disabledCheckedBorderColor = Color.Transparent,
-                disabledUncheckedThumbColor = Color.White.copy(alpha = 0.65f),
-                disabledUncheckedTrackColor = semanticColors.miuixSwitchUncheckedTrack.copy(alpha = 0.55f),
-                disabledUncheckedBorderColor = semanticColors.miuixSwitchUncheckedBorder.copy(alpha = 0.38f)
-            )
-        } else {
-            SwitchDefaults.colors()
-        }
-
         Switch(
             checked = checked,
             onCheckedChange = null,
-            enabled = enabled,
-            colors = switchColors
+            enabled = enabled
         )
     }
 }
@@ -634,16 +602,10 @@ fun MiuixSlider(
     }
 
     // Accessible theming colors (>= 3:1 non-text contrast for track, key points & thumb boundaries)
-    val uiStyle = LocalUiStyle.current
-    val baseActiveFill = if (uiStyle == UiStyle.MIUIX) {
-        semanticColors.miuixControlFill
-    } else {
-        MaterialTheme.colorScheme.primary
-    }
     val activeColor = if (enabled) {
-        baseActiveFill
+        MaterialTheme.colorScheme.primary
     } else {
-        baseActiveFill.copy(alpha = 0.38f)
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.38f)
     }
     val trackBgColor = if (enabled) semanticColors.sliderTrackBg else semanticColors.sliderTrackBgDisabled
     val trackBorderColor = if (enabled) {

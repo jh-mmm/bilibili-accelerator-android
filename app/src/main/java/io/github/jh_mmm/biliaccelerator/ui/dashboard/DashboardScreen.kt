@@ -157,7 +157,7 @@ fun DashboardScreen(
     bottomBarScrollConnection: NestedScrollConnection? = null
 ) {
     var showStatusDialog by rememberSaveable { mutableStateOf(false) }
-    var isPullRefreshing by remember { mutableStateOf(false) }
+    var isRefreshing by remember { mutableStateOf(false) }
     val refreshScope = rememberCoroutineScope()
     val refreshRotation = remember { Animatable(0f) }
     val reducedMotion = isReducedMotionEnabled()
@@ -170,16 +170,14 @@ fun DashboardScreen(
             onManualRefreshFeedback()
         }
         refreshScope.launch {
-            if (fromButton) {
-                if (!reducedMotion) {
-                    refreshRotation.snapTo(0f)
-                    refreshRotation.animateTo(360f, animationSpec = tween(420))
-                }
+            isRefreshing = true
+            if (!reducedMotion && fromButton) {
+                refreshRotation.snapTo(0f)
+                refreshRotation.animateTo(360f, animationSpec = tween(420))
             } else {
-                isPullRefreshing = true
                 delay(280L)
-                isPullRefreshing = false
             }
+            isRefreshing = false
         }
     }
 
@@ -208,7 +206,7 @@ fun DashboardScreen(
         }
     ) { pagePadding, scrollBehavior ->
         PullToRefreshBox(
-            isRefreshing = isPullRefreshing,
+            isRefreshing = isRefreshing,
             onRefresh = { triggerRefresh(fromButton = false) },
             modifier = Modifier
                 .fillMaxSize()

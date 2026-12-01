@@ -103,11 +103,11 @@ import io.github.jh_mmm.biliaccelerator.ui.theme.LocalUiStyle
 import io.github.jh_mmm.biliaccelerator.ui.theme.UiPreferences
 import io.github.jh_mmm.biliaccelerator.ui.theme.UiStyle
 import io.github.jh_mmm.biliaccelerator.ui.theme.UiThemeMode
+import io.github.jh_mmm.biliaccelerator.ui.theme.acceleratorSemanticColors
 import io.github.jh_mmm.biliaccelerator.ui.theme.dialogCornerRadius
 import io.github.jh_mmm.biliaccelerator.ui.theme.isReducedMotionEnabled
 import io.github.jh_mmm.biliaccelerator.ui.theme.resolveUseFloatingBottomBar
 import kotlinx.coroutines.CancellationException
-import java.util.Locale
 import kotlin.math.roundToInt
 
 private val MaxSettingsContentWidth = 840.dp
@@ -132,14 +132,15 @@ fun SettingsScreen(
     mainListState: LazyListState = rememberLazyListState(),
     bottomContentPadding: Dp = 80.dp,
     bottomBarScrollConnection: NestedScrollConnection? = null,
-    currentSubPage: SettingsSubPage = SettingsSubPage.MAIN,
-    onSubPageChange: (SettingsSubPage) -> Unit = {}
+    onSubPageStateChange: (Boolean) -> Unit = {}
 ) {
+    var currentSubPage by rememberSaveable { mutableStateOf(SettingsSubPage.MAIN) }
     var lastDrillDownSource by remember { mutableStateOf<SettingsSubPage?>(null) }
     var predictiveBackProgress by remember { mutableFloatStateOf(0f) }
 
     val mcdnRowFocusRequester = remember { FocusRequester() }
     val btrRowFocusRequester = remember { FocusRequester() }
+    val semanticColors = acceleratorSemanticColors()
     val reducedMotion = isReducedMotionEnabled()
 
     var showUposDialog by rememberSaveable { mutableStateOf(false) }
@@ -156,6 +157,7 @@ fun SettingsScreen(
     val stateStoppedText = stringResource(R.string.state_stopped)
 
     LaunchedEffect(currentSubPage) {
+        onSubPageStateChange(currentSubPage != SettingsSubPage.MAIN)
         if (currentSubPage == SettingsSubPage.MAIN && lastDrillDownSource != null) {
             val targetRequester = when (lastDrillDownSource) {
                 SettingsSubPage.MCDN -> mcdnRowFocusRequester
@@ -174,7 +176,7 @@ fun SettingsScreen(
                 predictiveBackProgress = backEvent.progress
             }
             predictiveBackProgress = 0f
-            onSubPageChange(SettingsSubPage.MAIN)
+            currentSubPage = SettingsSubPage.MAIN
         } catch (_: CancellationException) {
             predictiveBackProgress = 0f
         }
@@ -504,7 +506,7 @@ fun SettingsScreen(
                                         icon = Icons.AutoMirrored.Outlined.AltRoute,
                                         onClick = {
                                             lastDrillDownSource = SettingsSubPage.MCDN
-                                            onSubPageChange(SettingsSubPage.MCDN)
+                                            currentSubPage = SettingsSubPage.MCDN
                                         },
                                         enabled = config.enabled,
                                         modifier = Modifier.focusRequester(mcdnRowFocusRequester)
@@ -539,7 +541,7 @@ fun SettingsScreen(
                                         icon = Icons.Outlined.Bolt,
                                         onClick = {
                                             lastDrillDownSource = SettingsSubPage.BTR
-                                            onSubPageChange(SettingsSubPage.BTR)
+                                            currentSubPage = SettingsSubPage.BTR
                                         },
                                         enabled = config.enabled,
                                         modifier = Modifier.focusRequester(btrRowFocusRequester)
@@ -616,7 +618,7 @@ fun SettingsScreen(
                                         title = stringResource(R.string.btn_clear_stats),
                                         summary = stringResource(R.string.summary_clear_stats),
                                         icon = Icons.Outlined.Delete,
-                                        tintColor = MaterialTheme.colorScheme.error,
+                                        tintColor = semanticColors.pcdn,
                                         onClick = { showConfirmClearDialog = true }
                                     )
                                 }
@@ -682,7 +684,7 @@ fun SettingsScreen(
                         title = stringResource(R.string.label_mcdn_settings),
                         useCompactTopBar = true,
                         navigationIcon = {
-                            IconButton(onClick = { onSubPageChange(SettingsSubPage.MAIN) }) {
+                            IconButton(onClick = { currentSubPage = SettingsSubPage.MAIN }) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                     contentDescription = stringResource(R.string.action_back_to_settings)
@@ -787,7 +789,7 @@ fun SettingsScreen(
                         title = stringResource(R.string.label_btr_settings),
                         useCompactTopBar = true,
                         navigationIcon = {
-                            IconButton(onClick = { onSubPageChange(SettingsSubPage.MAIN) }) {
+                            IconButton(onClick = { currentSubPage = SettingsSubPage.MAIN }) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                     contentDescription = stringResource(R.string.action_back_to_settings)
@@ -1177,8 +1179,8 @@ private fun CustomCdnPoolDialog(
                 val invalid = parsed.filter { (_, host) -> !BiliAcceleratorCore.isValidCustomCdnHost(host, proxyHost) }
                 if (invalid.isNotEmpty()) {
                     val preview = invalid.take(2).joinToString(", ") { it.first }
-                    val suffix = if (invalid.size > 2) String.format(Locale.getDefault(), errorMoreFormat, invalid.size) else ""
-                    validationError = String.format(Locale.getDefault(), errorFormat, preview, suffix)
+                    val suffix = if (invalid.size > 2) String.format(errorMoreFormat, invalid.size) else ""
+                    validationError = String.format(errorFormat, preview, suffix)
                     return@TextButton
                 }
                 val hosts = parsed.map { it.second }.distinct()

@@ -45,33 +45,32 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 
-// HyperOS / Miuix brand accents (aligned with HyperEars & compose-miuix-ui)
-val HyperBlue = Color(0xFF3482FF)
-val HyperBlueDark = Color(0xFF277AF7)
+// Brand accent colors (decorative / large accents)
+val BiliBlue = Color(0xFF00AEEC)
+val BiliPink = Color(0xFFFB7299)
 
-// WCAG AA (>= 4.5:1) accessible HyperOS blue tokens for text & UI controls
-val HyperBlueTextLight = Color(0xFF1E66E0)
-val HyperBlueTextDark = Color(0xFF5B9BFF)
+// WCAG AA (>= 4.5:1) accessible brand primary/secondary tokens for text & UI controls
+val BiliBlueTextLight = Color(0xFF006D99)
+val BiliBlueTextDark = Color(0xFF56CEFF)
+val BiliPinkTextLight = Color(0xFFB82E58)
+val BiliPinkTextDark = Color(0xFFFFB0C7)
 
-// Miuix / HyperOS monochrome neutral surfaces (aligned with HyperEars)
-val MiuixLightBackground = Color(0xFFF7F7F7)
+// Miuix / HyperOS Colors (WCAG AA compliant contrast on card & page surfaces)
+val MiuixLightBackground = Color(0xFFF4F5F7)
 val MiuixLightCard = Color(0xFFFFFFFF)
-val MiuixLightTextPrimary = Color(0xFF000000)
-val MiuixLightTextSecondary = Color(0xFF5E5E5E)
-val MiuixLightDivider = Color(0xFFE0E0E0)
-val MiuixLightOutline = Color(0xFFD9D9D9)
+val MiuixLightTextPrimary = Color(0xFF191919)
+val MiuixLightTextSecondary = Color(0xFF595D66)
+val MiuixLightDivider = Color(0xFFD8DCE2)
 
-val MiuixDarkBackground = Color(0xFF000000)
-val MiuixDarkCard = Color(0xFF242424)
+val MiuixDarkBackground = Color(0xFF101010)
+val MiuixDarkCard = Color(0xFF1E1E20)
 val MiuixDarkTextPrimary = Color(0xFFF2F2F2)
-val MiuixDarkTextSecondary = Color(0xFFA3A3A3)
-val MiuixDarkDivider = Color(0xFF393939)
-val MiuixDarkOutline = Color(0xFF404040)
+val MiuixDarkTextSecondary = Color(0xFFA8ABB2)
+val MiuixDarkDivider = Color(0xFF34363C)
 
 @Immutable
 data class AcceleratorSemanticColors(
     val brandMetric: Color,
-    val sectionHeader: Color,
     val pcdn: Color,
     val mcdn: Color,
     val upos: Color,
@@ -97,212 +96,180 @@ data class AcceleratorSemanticColors(
     val sliderTrackBg: Color,
     val sliderTrackBgDisabled: Color,
     val sliderTrackBorder: Color,
-    val sliderThumbBorder: Color,
-    val miuixControlFill: Color,
-    val miuixSwitchUncheckedTrack: Color,
-    val miuixSwitchUncheckedBorder: Color,
-    val floatingPillSelected: Color
+    val sliderThumbBorder: Color
 )
 
-// Tuned to maintain >= 4.5:1 WCAG AA contrast on cards & tinted badge backgrounds,
-// harmonized with HyperEars MiuixRuntimeStatusCard & EvidenceBadgeColors.
+// Tuned to maintain >= 4.5:1 text contrast even on tinted log badge backgrounds (10% tint over card)
 private val LightSemanticColors = AcceleratorSemanticColors(
-    brandMetric = HyperBlueTextLight,
-    sectionHeader = Color(0xFF5E6478),
-    pcdn = Color(0xFFC02626),
-    mcdn = Color(0xFF8A5400),
-    upos = Color(0xFF167038),
-    sched = Color(0xFF1E60C2),
-    moss = Color(0xFF683EB3),
-    btr = Color(0xFF5834AC),
-    btrFailover = Color(0xFF9A4200),
-    activeEffectiveContainer = Color(0xFFDFFAE4),
-    activeEffectiveBadgeBg = Color(0xFFC3F0CC),
-    activeEffectiveBadgeText = Color(0xFF146C35),
-    activeEffectiveWatermark = Color(0xFF36D167),
-    activeHeartbeatContainer = Color(0xFFE8F1FF),
-    activeHeartbeatBadgeBg = Color(0xFFD1E3FF),
-    activeHeartbeatBadgeText = Color(0xFF1B58B8),
-    activeHeartbeatWatermark = HyperBlue,
-    inactiveContainer = Color(0xFFFAEEEE),
-    inactiveBadgeBg = Color(0xFFF5D6D6),
-    inactiveBadgeText = Color(0xFFA82019),
-    inactiveWatermark = Color(0xFFF72727),
-    heroTitle = Color(0xFF111317),
-    heroSubtitle = Color(0xFF2B3038),
-    heroMeta = Color(0xFF3C434F),
-    sliderTrackBg = Color(0xFFE6E6E8),
-    sliderTrackBgDisabled = Color(0xFFEEEEEE),
-    sliderTrackBorder = Color(0xFF7B808A),
-    sliderThumbBorder = Color(0xFF636973),
-    miuixControlFill = HyperBlue,
-    miuixSwitchUncheckedTrack = Color(0xFFDDE0E6),
-    miuixSwitchUncheckedBorder = Color(0xFF7A808C),
-    floatingPillSelected = Color.Black.copy(alpha = 0.07f)
+    brandMetric = BiliBlueTextLight,
+    pcdn = Color(0xFFB71C1C),
+    mcdn = Color(0xFF9A3F00),
+    upos = Color(0xFF146C2E),
+    sched = Color(0xFF005F87),
+    moss = Color(0xFF6A1B9A),
+    btr = Color(0xFF5E1A8F),
+    btrFailover = Color(0xFFA23B00),
+    activeEffectiveContainer = Color(0xFFE2F8E7),
+    activeEffectiveBadgeBg = Color(0xFFC2EFCF),
+    activeEffectiveBadgeText = Color(0xFF0B6B36),
+    activeEffectiveWatermark = Color(0xFF1B8A4B),
+    activeHeartbeatContainer = Color(0xFFE1F4FD),
+    activeHeartbeatBadgeBg = Color(0xFFC2E7FA),
+    activeHeartbeatBadgeText = Color(0xFF005F87),
+    activeHeartbeatWatermark = Color(0xFF0073A3),
+    inactiveContainer = Color(0xFFFCECEC),
+    inactiveBadgeBg = Color(0xFFF9D2D2),
+    inactiveBadgeText = Color(0xFFB3261E),
+    inactiveWatermark = Color(0xFFC62828),
+    heroTitle = Color(0xFF14171A),
+    heroSubtitle = Color(0xFF2D333B),
+    heroMeta = Color(0xFF3E454E),
+    sliderTrackBg = Color(0xFFD8DCE2),
+    sliderTrackBgDisabled = Color(0xFFE6E9EE),
+    sliderTrackBorder = Color(0xFF767D86),
+    sliderThumbBorder = Color(0xFF5F6670)
 )
 
 private val DarkSemanticColors = AcceleratorSemanticColors(
-    brandMetric = HyperBlueTextDark,
-    sectionHeader = Color(0xFF8E95B0),
-    pcdn = Color(0xFFFF9990),
-    mcdn = Color(0xFFF4C66A),
-    upos = Color(0xFF82D99A),
-    sched = Color(0xFF8DB8FF),
-    moss = Color(0xFFC5A4FF),
-    btr = Color(0xFFBAA6FF),
-    btrFailover = Color(0xFFFFB875),
-    activeEffectiveContainer = Color(0xFF1A3825),
-    activeEffectiveBadgeBg = Color(0xFF244F34),
-    activeEffectiveBadgeText = Color(0xFF82D99A),
-    activeEffectiveWatermark = Color(0xFF36D167),
-    activeHeartbeatContainer = Color(0xFF17335B),
-    activeHeartbeatBadgeBg = Color(0xFF21477D),
-    activeHeartbeatBadgeText = Color(0xFF8DB8FF),
-    activeHeartbeatWatermark = Color(0xFF4788FF),
-    inactiveContainer = Color(0xFF381A1A),
-    inactiveBadgeBg = Color(0xFF542727),
+    brandMetric = BiliBlueTextDark,
+    pcdn = Color(0xFFFF9A92),
+    mcdn = Color(0xFFFFC266),
+    upos = Color(0xFF8FD992),
+    sched = Color(0xFF78DAFF),
+    moss = Color(0xFFDCA6E8),
+    btr = Color(0xFFDCB0FF),
+    btrFailover = Color(0xFFFFBA88),
+    activeEffectiveContainer = Color(0xFF143320),
+    activeEffectiveBadgeBg = Color(0xFF1E4D31),
+    activeEffectiveBadgeText = Color(0xFF7CEFA9),
+    activeEffectiveWatermark = Color(0xFF2ECC71),
+    activeHeartbeatContainer = Color(0xFF112938),
+    activeHeartbeatBadgeBg = Color(0xFF193D54),
+    activeHeartbeatBadgeText = Color(0xFF7DD8FF),
+    activeHeartbeatWatermark = Color(0xFF00AEEC),
+    inactiveContainer = Color(0xFF381818),
+    inactiveBadgeBg = Color(0xFF542323),
     inactiveBadgeText = Color(0xFFFFB4AB),
-    inactiveWatermark = Color(0xFFF72727),
+    inactiveWatermark = Color(0xFFEF5350),
     heroTitle = Color(0xFFF5F5F5),
     heroSubtitle = Color(0xFFE0E3E8),
     heroMeta = Color(0xFFC8CDD4),
-    sliderTrackBg = Color(0xFF38383C),
-    sliderTrackBgDisabled = Color(0xFF2A2A2D),
-    sliderTrackBorder = Color(0xFF8E9199),
-    sliderThumbBorder = Color(0xFF1B1E24),
-    miuixControlFill = HyperBlueDark,
-    miuixSwitchUncheckedTrack = Color(0xFF434343),
-    miuixSwitchUncheckedBorder = Color(0xFF7A7D85),
-    floatingPillSelected = Color.White.copy(alpha = 0.12f)
+    sliderTrackBg = Color(0xFF34363C),
+    sliderTrackBgDisabled = Color(0xFF26272B),
+    sliderTrackBorder = Color(0xFF8E929B),
+    sliderThumbBorder = Color(0xFF1C2026)
 )
 
 private val MiuixLightColorScheme = lightColorScheme(
-    primary = HyperBlueTextLight,
+    primary = BiliBlueTextLight,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFEAF2FF),
-    onPrimaryContainer = Color(0xFF164BB0),
-    secondary = Color(0xFF4C566A),
+    primaryContainer = Color(0xFFD5EFFC),
+    onPrimaryContainer = Color(0xFF00354B),
+    secondary = BiliPinkTextLight,
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFEBEFF5),
-    onSecondaryContainer = Color(0xFF1E2430),
-    tertiary = Color(0xFF167038),
-    onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFDFF6E5),
-    onTertiaryContainer = Color(0xFF0F4F28),
-    error = Color(0xFFC02626),
+    secondaryContainer = Color(0xFFFFD9E2),
+    onSecondaryContainer = Color(0xFF3E001D),
+    error = Color(0xFFB3261E),
     onError = Color.White,
-    errorContainer = Color(0xFFFAEEEE),
-    onErrorContainer = Color(0xFF7A1414),
+    errorContainer = Color(0xFFF9DEDC),
+    onErrorContainer = Color(0xFF410E0B),
     background = MiuixLightBackground,
     onBackground = MiuixLightTextPrimary,
     surface = MiuixLightCard,
     onSurface = MiuixLightTextPrimary,
-    surfaceVariant = Color(0xFFF0F0F0),
+    surfaceVariant = Color(0xFFEAECEF),
     onSurfaceVariant = MiuixLightTextSecondary,
     surfaceContainerLowest = Color(0xFFFFFFFF),
     surfaceContainerLow = MiuixLightCard,
-    surfaceContainer = Color(0xFFF2F2F2),
-    surfaceContainerHigh = Color(0xFFE8E8E8),
-    surfaceContainerHighest = Color(0xFFE0E0E0),
-    outline = MiuixLightOutline,
+    surfaceContainer = Color(0xFFF0F2F5),
+    surfaceContainerHigh = Color(0xFFE9ECF1),
+    surfaceContainerHighest = Color(0xFFE1E5EC),
+    outline = MiuixLightDivider,
     outlineVariant = MiuixLightDivider
 )
 
 private val MiuixDarkColorScheme = darkColorScheme(
-    primary = HyperBlueTextDark,
-    onPrimary = Color(0xFF002252),
-    primaryContainer = Color(0xFF1C3559),
-    onPrimaryContainer = Color(0xFFC7DEFF),
-    secondary = Color(0xFF9AA5B8),
-    onSecondary = Color(0xFF1B222E),
-    secondaryContainer = Color(0xFF2D333E),
-    onSecondaryContainer = Color(0xFFDCE3F0),
-    tertiary = Color(0xFF82D99A),
-    onTertiary = Color(0xFF0C381C),
-    tertiaryContainer = Color(0xFF1A3825),
-    onTertiaryContainer = Color(0xFFB5F0C5),
-    error = Color(0xFFFF8A80),
-    onError = Color(0xFF5C0B0A),
-    errorContainer = Color(0xFF381A1A),
+    primary = BiliBlueTextDark,
+    onPrimary = Color(0xFF003547),
+    primaryContainer = Color(0xFF004D6B),
+    onPrimaryContainer = Color(0xFFBCE9FF),
+    secondary = BiliPinkTextDark,
+    onSecondary = Color(0xFF5E1132),
+    secondaryContainer = Color(0xFF650033),
+    onSecondaryContainer = Color(0xFFFFD9E2),
+    error = Color(0xFFFFB4AB),
+    onError = Color(0xFF690005),
+    errorContainer = Color(0xFF93000A),
     onErrorContainer = Color(0xFFFFDAD6),
     background = MiuixDarkBackground,
     onBackground = MiuixDarkTextPrimary,
     surface = MiuixDarkCard,
     onSurface = MiuixDarkTextPrimary,
-    surfaceVariant = Color(0xFF2C2C2E),
+    surfaceVariant = Color(0xFF2C2D32),
     onSurfaceVariant = MiuixDarkTextSecondary,
-    surfaceContainerLowest = Color(0xFF141414),
+    surfaceContainerLowest = Color(0xFF141416),
     surfaceContainerLow = MiuixDarkCard,
-    surfaceContainer = Color(0xFF2C2C2E),
-    surfaceContainerHigh = Color(0xFF323234),
-    surfaceContainerHighest = Color(0xFF3A3A3D),
-    outline = MiuixDarkOutline,
+    surfaceContainer = Color(0xFF25262A),
+    surfaceContainerHigh = Color(0xFF2D2E34),
+    surfaceContainerHighest = Color(0xFF363840),
+    outline = MiuixDarkDivider,
     outlineVariant = MiuixDarkDivider
 )
 
-// Static Material 3 fallback for Android < 12 (aligned with HyperEars cool-neutral surface & HyperOS blue)
 private val Material3LightColorScheme = lightColorScheme(
-    primary = HyperBlueTextLight,
+    primary = BiliBlueTextLight,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFDCE8FF),
-    onPrimaryContainer = Color(0xFF0A2B66),
-    secondary = Color(0xFF4F5D78),
+    primaryContainer = Color(0xFFBBE9FF),
+    onPrimaryContainer = Color(0xFF001F2A),
+    secondary = BiliPinkTextLight,
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFDCE3F2),
-    onSecondaryContainer = Color(0xFF172236),
-    tertiary = Color(0xFF167038),
-    onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFDFF6E5),
-    onTertiaryContainer = Color(0xFF0F4F28),
+    secondaryContainer = Color(0xFFFFD9E2),
+    onSecondaryContainer = Color(0xFF3B071F),
     error = Color(0xFFB3261E),
     onError = Color.White,
     errorContainer = Color(0xFFF9DEDC),
     onErrorContainer = Color(0xFF410E0B),
-    background = Color(0xFFF7F5FC),
-    onBackground = Color(0xFF1A1B20),
-    surface = Color(0xFFF7F5FC),
-    onSurface = Color(0xFF1A1B20),
-    surfaceVariant = Color(0xFFE1E2EC),
-    onSurfaceVariant = Color(0xFF45464F),
+    background = Color(0xFFF8F9FC),
+    onBackground = Color(0xFF191C1E),
+    surface = Color(0xFFF8F9FC),
+    onSurface = Color(0xFF191C1E),
+    surfaceVariant = Color(0xFFDFE2E8),
+    onSurfaceVariant = Color(0xFF43474E),
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF1EFF7),
-    surfaceContainer = Color(0xFFEBE9F2),
-    surfaceContainerHigh = Color(0xFFE5E3EC),
-    surfaceContainerHighest = Color(0xFFDFDDE7),
-    outline = Color(0xFF757780),
-    outlineVariant = Color(0xFFC5C6D0)
+    surfaceContainerLow = Color(0xFFF1F4F8),
+    surfaceContainer = Color(0xFFEBEEF4),
+    surfaceContainerHigh = Color(0xFFE5E8F0),
+    surfaceContainerHighest = Color(0xFFDFE3EC),
+    outline = Color(0xFF73777F),
+    outlineVariant = Color(0xFFC3C7CF)
 )
 
 private val Material3DarkColorScheme = darkColorScheme(
-    primary = Color(0xFF8DB8FF),
-    onPrimary = Color(0xFF002B66),
-    primaryContainer = Color(0xFF173E7A),
-    onPrimaryContainer = Color(0xFFDCE8FF),
-    secondary = Color(0xFFB6C4DE),
-    onSecondary = Color(0xFF212F47),
-    secondaryContainer = Color(0xFF384660),
-    onSecondaryContainer = Color(0xFFDCE3F2),
-    tertiary = Color(0xFF82D99A),
-    onTertiary = Color(0xFF0C381C),
-    tertiaryContainer = Color(0xFF1A3825),
-    onTertiaryContainer = Color(0xFFB5F0C5),
+    primary = Color(0xFF64D2FF),
+    onPrimary = Color(0xFF003547),
+    primaryContainer = Color(0xFF004D66),
+    onPrimaryContainer = Color(0xFFBBE9FF),
+    secondary = Color(0xFFFFB0C7),
+    onSecondary = Color(0xFF5E1132),
+    secondaryContainer = Color(0xFF7B2948),
+    onSecondaryContainer = Color(0xFFFFD9E2),
     error = Color(0xFFFFB4AB),
     onError = Color(0xFF690005),
     errorContainer = Color(0xFF93000A),
     onErrorContainer = Color(0xFFFFDAD6),
-    background = Color(0xFF121116),
-    onBackground = Color(0xFFE3E2E8),
-    surface = Color(0xFF121116),
-    onSurface = Color(0xFFE3E2E8),
-    surfaceVariant = Color(0xFF45464F),
-    onSurfaceVariant = Color(0xFFC5C6D0),
-    surfaceContainerLowest = Color(0xFF0D0C11),
-    surfaceContainerLow = Color(0xFF1B1A20),
-    surfaceContainer = Color(0xFF1F1E25),
-    surfaceContainerHigh = Color(0xFF2A2930),
-    surfaceContainerHighest = Color(0xFF35343B),
-    outline = Color(0xFF8F909A),
-    outlineVariant = Color(0xFF45464F)
+    background = Color(0xFF111316),
+    onBackground = Color(0xFFE1E2E5),
+    surface = Color(0xFF111316),
+    onSurface = Color(0xFFE1E2E5),
+    surfaceVariant = Color(0xFF43474E),
+    onSurfaceVariant = Color(0xFFC3C7CF),
+    surfaceContainerLowest = Color(0xFF0C0E11),
+    surfaceContainerLow = Color(0xFF1A1D21),
+    surfaceContainer = Color(0xFF1F2227),
+    surfaceContainerHigh = Color(0xFF292D33),
+    surfaceContainerHighest = Color(0xFF34383F),
+    outline = Color(0xFF8D9199),
+    outlineVariant = Color(0xFF43474E)
 )
 
 // Unified Typography scale (minimum 12.sp for readability & CJK line-height balance)
@@ -533,7 +500,6 @@ fun AcceleratorTheme(
                 colorScheme = colors,
                 motionScheme = MotionScheme.expressive(),
                 shapes = ExpressiveShapes,
-                typography = AcceleratorTypography,
                 content = content
             )
         } else {

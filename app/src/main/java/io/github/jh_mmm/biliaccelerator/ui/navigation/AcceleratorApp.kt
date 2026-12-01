@@ -51,7 +51,6 @@ import io.github.jh_mmm.biliaccelerator.ui.components.AcceleratorBottomBar
 import io.github.jh_mmm.biliaccelerator.ui.components.AcceleratorNavigationRail
 import io.github.jh_mmm.biliaccelerator.ui.dashboard.DashboardScreen
 import io.github.jh_mmm.biliaccelerator.ui.settings.SettingsScreen
-import io.github.jh_mmm.biliaccelerator.ui.settings.SettingsSubPage
 import io.github.jh_mmm.biliaccelerator.ui.theme.UiPreferences
 import io.github.jh_mmm.biliaccelerator.ui.theme.UiStyle
 import io.github.jh_mmm.biliaccelerator.ui.theme.isReducedMotionEnabled
@@ -77,8 +76,7 @@ fun AcceleratorApp(
     versionCode: Long
 ) {
     var currentDestination by rememberSaveable { mutableStateOf(TopLevelDestination.DASHBOARD) }
-    var settingsSubPage by rememberSaveable { mutableStateOf(SettingsSubPage.MAIN) }
-    val isInSettingsSubPage = settingsSubPage != SettingsSubPage.MAIN
+    var isInSettingsSubPage by rememberSaveable { mutableStateOf(false) }
     var isFloatingBarVisibleByScroll by remember { mutableStateOf(true) }
     var measuredBottomBarHeightPx by remember { mutableIntStateOf(0) }
 
@@ -172,10 +170,10 @@ fun AcceleratorApp(
                     destinations = TopLevelDestination.entries,
                     currentDestination = currentDestination,
                     onNavigateToDestination = { dest ->
-                        if (dest != TopLevelDestination.SETTINGS || currentDestination == TopLevelDestination.SETTINGS) {
-                            settingsSubPage = SettingsSubPage.MAIN
-                        }
                         currentDestination = dest
+                        if (dest != TopLevelDestination.SETTINGS) {
+                            isInSettingsSubPage = false
+                        }
                     },
                     modifier = Modifier.fillMaxHeight()
                 )
@@ -236,8 +234,7 @@ fun AcceleratorApp(
                                 uposValues = uposValues,
                                 bottomContentPadding = bottomContentPadding,
                                 bottomBarScrollConnection = if (useNavigationRail) null else bottomBarScrollConnection,
-                                currentSubPage = settingsSubPage,
-                                onSubPageChange = { settingsSubPage = it }
+                                onSubPageStateChange = { inSubPage -> isInSettingsSubPage = inSubPage }
                             )
                         }
                         TopLevelDestination.ABOUT -> {
@@ -279,10 +276,10 @@ fun AcceleratorApp(
                             destinations = TopLevelDestination.entries,
                             currentDestination = currentDestination,
                             onNavigateToDestination = { dest ->
-                                if (dest != TopLevelDestination.SETTINGS || currentDestination == TopLevelDestination.SETTINGS) {
-                                    settingsSubPage = SettingsSubPage.MAIN
-                                }
                                 currentDestination = dest
+                                if (dest != TopLevelDestination.SETTINGS) {
+                                    isInSettingsSubPage = false
+                                }
                             },
                             modifier = Modifier.onSizeChanged { size ->
                                 if (size.height > 0) {

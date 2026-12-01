@@ -35,14 +35,9 @@ fun AcceleratorPage(
         TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     }
     val uiStyle = LocalUiStyle.current
-    val scrolledContainerColor = if (uiStyle == UiStyle.MIUIX) {
-        MaterialTheme.colorScheme.surfaceContainerLowest
-    } else {
-        MaterialTheme.colorScheme.surfaceContainer
-    }
     val topBarColors = TopAppBarDefaults.topAppBarColors(
         containerColor = MaterialTheme.colorScheme.background,
-        scrolledContainerColor = scrolledContainerColor
+        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
     )
 
     Scaffold(
