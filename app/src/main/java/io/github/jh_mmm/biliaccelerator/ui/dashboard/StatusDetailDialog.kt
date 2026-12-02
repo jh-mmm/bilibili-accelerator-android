@@ -29,6 +29,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,6 +68,7 @@ import java.time.format.DateTimeFormatter
 import top.yukonga.miuix.kmp.basic.Button as MiuixButton
 import top.yukonga.miuix.kmp.basic.ButtonDefaults as MiuixButtonDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider as MiuixHorizontalDivider
+import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
 import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
 
@@ -86,17 +88,29 @@ private fun restartApplicationProcess(context: Context) {
 
 @Composable
 fun StatusDetailDialog(
+    show: Boolean,
     state: ActivationState,
     snapshot: StatsSnapshot,
     onExportDiagnostic: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
+    val uiStyle = LocalUiStyle.current
+    if (!show && uiStyle != UiStyle.MIUIX) {
+        return
+    }
+
     val context = LocalContext.current
     val semanticColors = acceleratorSemanticColors()
-    val uiStyle = LocalUiStyle.current
     val scope = rememberCoroutineScope()
     var copiedReport by remember { mutableStateOf(false) }
     var copyResetJob by remember { mutableStateOf<Job?>(null) }
+
+    LaunchedEffect(show) {
+        if (!show) {
+            copyResetJob?.cancel()
+            copiedReport = false
+        }
+    }
 
     val hookReport = HookStatusTracker.formatReport(
         snapshot.hookStatus.ifEmpty { HookStatusTracker.getSnapshot() }
@@ -220,7 +234,7 @@ fun StatusDetailDialog(
 
     if (uiStyle == UiStyle.MIUIX) {
         WindowDialog(
-            show = true,
+            show = show,
             title = stringResource(R.string.title_status_detail),
             onDismissRequest = onDismiss
         ) {
@@ -235,7 +249,7 @@ fun StatusDetailDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(
+                        MiuixIcon(
                             imageVector = statusIcon,
                             contentDescription = null,
                             tint = statusColor,
@@ -307,7 +321,7 @@ fun StatusDetailDialog(
                             liveRegion = LiveRegionMode.Polite
                         }
                 ) {
-                    Icon(
+                    MiuixIcon(
                         imageVector = if (copiedReport) Icons.Rounded.Check else Icons.Outlined.ContentCopy,
                         contentDescription = null,
                         tint = MiuixTheme.colorScheme.onSecondaryVariant,

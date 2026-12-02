@@ -88,11 +88,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.basic.ArrowRight
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.miuixShape
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
-import top.yukonga.miuix.kmp.basic.CardDefaults as MiuixCardDefaults
+import top.yukonga.miuix.kmp.basic.HorizontalDivider as MiuixHorizontalDivider
+import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
 import java.time.Instant
 import java.time.LocalDateTime
@@ -187,14 +190,13 @@ fun DashboardScreen(
         }
     }
 
-    if (showStatusDialog) {
-        StatusDetailDialog(
-            state = state,
-            snapshot = snapshot,
-            onExportDiagnostic = onExportDiagnostic,
-            onDismiss = { showStatusDialog = false }
-        )
-    }
+    StatusDetailDialog(
+        show = showStatusDialog,
+        state = state,
+        snapshot = snapshot,
+        onExportDiagnostic = onExportDiagnostic,
+        onDismiss = { showStatusDialog = false }
+    )
 
     val uiStyle = LocalUiStyle.current
     val ptrTexts = listOf(
@@ -209,20 +211,27 @@ fun DashboardScreen(
         actions = {
             AcceleratorIconButton(
                 onClick = { triggerRefresh(fromButton = true) },
-                modifier = if (uiStyle == UiStyle.MIUIX) Modifier.padding(end = 12.dp) else Modifier
+                modifier = if (uiStyle == UiStyle.MIUIX) Modifier.padding(end = 18.dp) else Modifier
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.Refresh,
-                    contentDescription = stringResource(R.string.action_refresh),
-                    tint = if (uiStyle == UiStyle.MIUIX) {
-                        MiuixTheme.colorScheme.onSurface
-                    } else {
-                        MaterialTheme.colorScheme.primary
-                    },
-                    modifier = Modifier.graphicsLayer {
-                        rotationZ = refreshRotation.value
-                    }
-                )
+                if (uiStyle == UiStyle.MIUIX) {
+                    MiuixIcon(
+                        imageVector = Icons.Outlined.Refresh,
+                        contentDescription = stringResource(R.string.action_refresh),
+                        tint = MiuixTheme.colorScheme.onSurface,
+                        modifier = Modifier.graphicsLayer {
+                            rotationZ = refreshRotation.value
+                        }
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Outlined.Refresh,
+                        contentDescription = stringResource(R.string.action_refresh),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.graphicsLayer {
+                            rotationZ = refreshRotation.value
+                        }
+                    )
+                }
             }
         }
     ) { pagePadding, pageScroll ->
@@ -353,36 +362,7 @@ private fun RuntimeStatusCard(
     val dark = isAcceleratorDarkTheme()
     val semanticColors = acceleratorSemanticColors()
     val uiStyle = LocalUiStyle.current
-    val cardShape = if (uiStyle == UiStyle.MATERIAL3) {
-        MaterialTheme.shapes.large
-    } else {
-        MaterialTheme.shapes.extraLarge
-    }
     val clickLabel = stringResource(R.string.status_card_click_label)
-
-    val containerColor = when (state) {
-        ActivationState.ACTIVE_EFFECTIVE -> semanticColors.activeEffectiveContainer
-        ActivationState.ACTIVE_HEARTBEAT -> semanticColors.activeHeartbeatContainer
-        ActivationState.INACTIVE -> semanticColors.inactiveContainer
-    }
-
-    val onContainerColor = when (state) {
-        ActivationState.ACTIVE_EFFECTIVE -> semanticColors.activeEffectiveOnContainer
-        ActivationState.ACTIVE_HEARTBEAT -> semanticColors.activeHeartbeatOnContainer
-        ActivationState.INACTIVE -> semanticColors.inactiveOnContainer
-    }
-
-    val heroTitleColor = if (uiStyle == UiStyle.MIUIX) semanticColors.heroTitle else onContainerColor
-    val heroSubtitleColor = if (uiStyle == UiStyle.MIUIX) {
-        semanticColors.heroSubtitle
-    } else {
-        onContainerColor.copy(alpha = 0.86f)
-    }
-    val heroMetaColor = if (uiStyle == UiStyle.MIUIX) {
-        semanticColors.heroMeta
-    } else {
-        onContainerColor.copy(alpha = 0.78f)
-    }
 
     val badgeBgColor = when (state) {
         ActivationState.ACTIVE_EFFECTIVE -> semanticColors.activeEffectiveBadgeBg
@@ -394,12 +374,6 @@ private fun RuntimeStatusCard(
         ActivationState.ACTIVE_EFFECTIVE -> semanticColors.activeEffectiveBadgeText
         ActivationState.ACTIVE_HEARTBEAT -> semanticColors.activeHeartbeatBadgeText
         ActivationState.INACTIVE -> semanticColors.inactiveBadgeText
-    }
-
-    val watermarkColor = when (state) {
-        ActivationState.ACTIVE_EFFECTIVE -> semanticColors.activeEffectiveWatermark
-        ActivationState.ACTIVE_HEARTBEAT -> semanticColors.activeHeartbeatWatermark
-        ActivationState.INACTIVE -> semanticColors.inactiveWatermark
     }
 
     val title = when (state) {
@@ -431,11 +405,175 @@ private fun RuntimeStatusCard(
 
     val reducedMotion = isReducedMotionEnabled()
 
-    val cardContent: @Composable () -> Unit = {
+    if (uiStyle == UiStyle.MIUIX) {
+        val statusIcon = when (state) {
+            ActivationState.ACTIVE_EFFECTIVE -> Icons.Rounded.CheckCircleOutline
+            ActivationState.ACTIVE_HEARTBEAT -> Icons.Outlined.Check
+            ActivationState.INACTIVE -> Icons.Default.Warning
+        }
+        val statusBadgeText = when (state) {
+            ActivationState.ACTIVE_EFFECTIVE -> stringResource(R.string.status_badge_in_effect)
+            ActivationState.ACTIVE_HEARTBEAT -> stringResource(R.string.status_badge_active)
+            ActivationState.INACTIVE -> stringResource(R.string.status_badge_inactive)
+        }
+        val iconContainerShape = miuixShape(12.dp)
+
+        MiuixCard(
+            onClick = onClick,
+            modifier = modifier
+                .fillMaxWidth()
+                .semantics {
+                    onClick(label = clickLabel, action = null)
+                },
+            cornerRadius = 16.dp,
+            insideMargin = PaddingValues(16.dp),
+            pressFeedbackType = if (reducedMotion) PressFeedbackType.None else PressFeedbackType.Sink
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(iconContainerShape)
+                        .background(badgeBgColor),
+                    contentAlignment = Alignment.Center
+                ) {
+                    MiuixIcon(
+                        imageVector = statusIcon,
+                        contentDescription = null,
+                        tint = badgeTextColor,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        MiuixText(
+                            text = title,
+                            style = MiuixTheme.textStyles.title4,
+                            fontWeight = FontWeight.Bold,
+                            color = MiuixTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+
+                        Spacer(Modifier.width(8.dp))
+
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(badgeBgColor)
+                                .padding(horizontal = 9.dp, vertical = 3.dp)
+                        ) {
+                            MiuixText(
+                                text = statusBadgeText,
+                                style = MiuixTheme.textStyles.footnote2,
+                                fontWeight = FontWeight.SemiBold,
+                                color = badgeTextColor,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+
+                    MiuixText(
+                        text = summary,
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+            MiuixHorizontalDivider()
+            Spacer(Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                MiuixText(
+                    text = stringResource(
+                        R.string.status_card_meta_format,
+                        snapshot.pcdnBlocked,
+                        snapshot.avoidedHosts.size
+                    ),
+                    style = MiuixTheme.textStyles.footnote1.copy(
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    MiuixText(
+                        text = stringResource(R.string.status_card_diag_cta),
+                        style = MiuixTheme.textStyles.footnote1,
+                        fontWeight = FontWeight.SemiBold,
+                        color = badgeTextColor,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    MiuixIcon(
+                        imageVector = MiuixIcons.Basic.ArrowRight,
+                        contentDescription = null,
+                        tint = badgeTextColor,
+                        modifier = Modifier.size(width = 8.dp, height = 13.dp)
+                    )
+                }
+            }
+        }
+        return
+    }
+
+    val cardShape = MaterialTheme.shapes.large
+    val containerColor = when (state) {
+        ActivationState.ACTIVE_EFFECTIVE -> semanticColors.activeEffectiveContainer
+        ActivationState.ACTIVE_HEARTBEAT -> semanticColors.activeHeartbeatContainer
+        ActivationState.INACTIVE -> semanticColors.inactiveContainer
+    }
+    val onContainerColor = when (state) {
+        ActivationState.ACTIVE_EFFECTIVE -> semanticColors.activeEffectiveOnContainer
+        ActivationState.ACTIVE_HEARTBEAT -> semanticColors.activeHeartbeatOnContainer
+        ActivationState.INACTIVE -> semanticColors.inactiveOnContainer
+    }
+    val heroTitleColor = onContainerColor
+    val heroSubtitleColor = onContainerColor.copy(alpha = 0.86f)
+    val heroMetaColor = onContainerColor.copy(alpha = 0.78f)
+    val watermarkColor = when (state) {
+        ActivationState.ACTIVE_EFFECTIVE -> semanticColors.activeEffectiveWatermark
+        ActivationState.ACTIVE_HEARTBEAT -> semanticColors.activeHeartbeatWatermark
+        ActivationState.INACTIVE -> semanticColors.inactiveWatermark
+    }
+
+    Card(
+        onClick = onClick,
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics {
+                onClick(label = clickLabel, action = null)
+            },
+        shape = cardShape,
+        colors = CardDefaults.cardColors(containerColor = containerColor),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(if (uiStyle == UiStyle.MIUIX) miuixShape(20.dp) else cardShape)
+                .clip(cardShape)
         ) {
             // Subtle decorative watermark positioned away from CTA label
             Box(
@@ -468,7 +606,7 @@ private fun RuntimeStatusCard(
                 ) {
                     Text(
                         text = title,
-                        style = if (uiStyle == UiStyle.MIUIX) MiuixTheme.textStyles.title3 else MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = heroTitleColor,
                         modifier = Modifier.weight(1f, fill = false)
@@ -500,7 +638,7 @@ private fun RuntimeStatusCard(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = summary,
-                    style = if (uiStyle == UiStyle.MIUIX) MiuixTheme.textStyles.body2 else MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = heroSubtitleColor
                 )
 
@@ -517,7 +655,7 @@ private fun RuntimeStatusCard(
                             snapshot.pcdnBlocked,
                             snapshot.avoidedHosts.size
                         ),
-                        style = (if (uiStyle == UiStyle.MIUIX) MiuixTheme.textStyles.footnote1 else MaterialTheme.typography.bodySmall).copy(
+                        style = MaterialTheme.typography.bodySmall.copy(
                             fontWeight = FontWeight.Medium,
                             color = heroMetaColor,
                             fontFeatureSettings = "tnum"
@@ -546,39 +684,6 @@ private fun RuntimeStatusCard(
                     }
                 }
             }
-        }
-    }
-
-    if (uiStyle == UiStyle.MIUIX) {
-        MiuixCard(
-            onClick = onClick,
-            modifier = modifier
-                .fillMaxWidth()
-                .semantics {
-                    onClick(label = clickLabel, action = null)
-                },
-            cornerRadius = 20.dp,
-            colors = MiuixCardDefaults.defaultColors(
-                color = containerColor,
-                contentColor = heroTitleColor
-            ),
-            pressFeedbackType = if (reducedMotion) PressFeedbackType.None else PressFeedbackType.Sink
-        ) {
-            cardContent()
-        }
-    } else {
-        Card(
-            onClick = onClick,
-            modifier = modifier
-                .fillMaxWidth()
-                .semantics {
-                    onClick(label = clickLabel, action = null)
-                },
-            shape = cardShape,
-            colors = CardDefaults.cardColors(containerColor = containerColor),
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-        ) {
-            cardContent()
         }
     }
 }
@@ -668,11 +773,6 @@ private fun RuntimeDetailsCard(
     modifier: Modifier = Modifier
 ) {
     val uiStyle = LocalUiStyle.current
-    val containerColor = if (uiStyle == UiStyle.MIUIX) {
-        MaterialTheme.colorScheme.surfaceContainerLow
-    } else {
-        MaterialTheme.colorScheme.surfaceContainer
-    }
     val fontScale = LocalDensity.current.fontScale
 
     val lastHeartbeatFormatted = if (snapshot.lastHeartbeatTimestamp > 0L) {
@@ -698,20 +798,37 @@ private fun RuntimeDetailsCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = stringResource(R.string.dashboard_details_title),
-                    style = if (uiStyle == UiStyle.MIUIX) MiuixTheme.textStyles.headline2 else MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (uiStyle == UiStyle.MIUIX) MiuixTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = stringResource(R.string.dashboard_heartbeat_format, lastHeartbeatFormatted),
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        color = if (uiStyle == UiStyle.MIUIX) MiuixTheme.colorScheme.onSurfaceVariantActions else MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Medium,
-                        fontFeatureSettings = "tnum"
+                if (uiStyle == UiStyle.MIUIX) {
+                    MiuixText(
+                        text = stringResource(R.string.dashboard_details_title),
+                        style = MiuixTheme.textStyles.headline2,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MiuixTheme.colorScheme.onSurface
                     )
-                )
+                    MiuixText(
+                        text = stringResource(R.string.dashboard_heartbeat_format, lastHeartbeatFormatted),
+                        style = MiuixTheme.textStyles.footnote1.copy(
+                            fontWeight = FontWeight.Medium,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = MiuixTheme.colorScheme.onSurfaceVariantActions
+                    )
+                } else {
+                    Text(
+                        text = stringResource(R.string.dashboard_details_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = stringResource(R.string.dashboard_heartbeat_format, lastHeartbeatFormatted),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Medium,
+                            fontFeatureSettings = "tnum"
+                        )
+                    )
+                }
             }
 
             // Reflow from 4 columns into 2x2 grid on narrow viewports or enlarged OS text scales.
@@ -797,7 +914,7 @@ private fun RuntimeDetailsCard(
         Card(
             modifier = modifier.fillMaxWidth(),
             shape = MaterialTheme.shapes.medium,
-            colors = CardDefaults.cardColors(containerColor = containerColor),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
         ) {
             detailsContent()
@@ -812,35 +929,63 @@ private fun MetricColumn(
     modifier: Modifier = Modifier,
     isNumeric: Boolean = false
 ) {
+    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
     Column(
         modifier = modifier.semantics(mergeDescendants = true) {},
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        val baseStyle = if (value.length > 6) {
-            MaterialTheme.typography.labelLarge
+        if (isMiuix) {
+            val baseStyle = if (value.length > 6) {
+                MiuixTheme.textStyles.body2
+            } else {
+                MiuixTheme.textStyles.body1
+            }
+            MiuixText(
+                text = value,
+                style = baseStyle.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontFeatureSettings = if (isNumeric) "tnum" else null
+                ),
+                color = MiuixTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            MiuixText(
+                text = label,
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         } else {
-            MaterialTheme.typography.titleMedium
+            val baseStyle = if (value.length > 6) {
+                MaterialTheme.typography.labelLarge
+            } else {
+                MaterialTheme.typography.titleMedium
+            }
+            Text(
+                text = value,
+                style = baseStyle.copy(
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontFeatureSettings = if (isNumeric) "tnum" else null
+                ),
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
-        Text(
-            text = value,
-            style = baseStyle.copy(
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontFeatureSettings = if (isNumeric) "tnum" else null
-            ),
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }
 
@@ -855,26 +1000,44 @@ private fun SectionHeader(
         modifier = modifier
             .fillMaxWidth()
             .padding(
-                horizontal = if (isMiuix) 16.dp else 4.dp,
-                vertical = if (isMiuix) 4.dp else 2.dp
+                start = if (isMiuix) 16.dp else 4.dp,
+                end = if (isMiuix) 16.dp else 4.dp,
+                top = if (isMiuix) 8.dp else 2.dp,
+                bottom = 2.dp
             ),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = title,
-            style = if (isMiuix) MiuixTheme.textStyles.subtitle else MaterialTheme.typography.titleSmall,
-            fontWeight = if (isMiuix) FontWeight.Bold else FontWeight.SemiBold,
-            color = if (isMiuix) MiuixTheme.colorScheme.onBackgroundVariant else MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.semantics { heading() }
-        )
-        Text(
-            text = stringResource(R.string.dashboard_logs_count_format, count),
-            style = (if (isMiuix) MiuixTheme.textStyles.footnote1 else MaterialTheme.typography.bodySmall).copy(
-                color = if (isMiuix) MiuixTheme.colorScheme.onSurfaceVariantActions else MaterialTheme.colorScheme.onSurfaceVariant,
-                fontFeatureSettings = "tnum"
+        if (isMiuix) {
+            MiuixText(
+                text = title,
+                style = MiuixTheme.textStyles.subtitle,
+                color = MiuixTheme.colorScheme.onBackgroundVariant,
+                modifier = Modifier.semantics { heading() }
             )
-        )
+            MiuixText(
+                text = stringResource(R.string.dashboard_logs_count_format, count),
+                style = MiuixTheme.textStyles.footnote1.copy(
+                    fontFeatureSettings = "tnum"
+                ),
+                color = MiuixTheme.colorScheme.onSurfaceVariantActions
+            )
+        } else {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.semantics { heading() }
+            )
+            Text(
+                text = stringResource(R.string.dashboard_logs_count_format, count),
+                style = MaterialTheme.typography.bodySmall.copy(
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontFeatureSettings = "tnum"
+                )
+            )
+        }
     }
 }
 
@@ -978,7 +1141,143 @@ private fun RewriteLogCard(
         }
         Unit
     }
-    val logContent: @Composable () -> Unit = {
+    if (isMiuix) {
+        val tagShape = miuixShape(6.dp)
+        MiuixCard(
+            onClick = handleCardClick,
+            modifier = modifier
+                .fillMaxWidth()
+                .semantics {
+                    onClick(label = copyClickLabel, action = null)
+                },
+            cornerRadius = 16.dp,
+            insideMargin = PaddingValues(14.dp),
+            pressFeedbackType = if (reducedMotion) PressFeedbackType.None else PressFeedbackType.Sink
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(tagShape)
+                            .background(tagColor.copy(alpha = badgeBgAlpha))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        MiuixText(
+                            text = tagLabel,
+                            style = MiuixTheme.textStyles.footnote2,
+                            fontWeight = FontWeight.Bold,
+                            color = tagColor
+                        )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        MiuixText(
+                            text = log.timeFormatted,
+                            style = MiuixTheme.textStyles.footnote1.copy(
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier.semantics {
+                                liveRegion = LiveRegionMode.Polite
+                            }
+                        ) {
+                            MiuixIcon(
+                                imageVector = if (copied) Icons.Rounded.Check else Icons.Outlined.ContentCopy,
+                                contentDescription = null,
+                                tint = if (copied) semanticColors.upos else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            if (copied) {
+                                MiuixText(
+                                    text = stringResource(R.string.state_copied),
+                                    style = MiuixTheme.textStyles.footnote2,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = semanticColors.upos
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(2.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    MiuixText(
+                        text = stringResource(R.string.log_origin_host_prefix),
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                    MiuixText(
+                        text = log.originalHost,
+                        style = MiuixTheme.textStyles.footnote1.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Medium
+                        ),
+                        color = MiuixTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    MiuixText(
+                        text = stringResource(R.string.log_target_host_prefix),
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                    MiuixText(
+                        text = log.targetHost,
+                        style = MiuixTheme.textStyles.footnote1.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = MiuixTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                MiuixText(
+                    text = stringResource(R.string.log_reason_format, log.reason),
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                )
+            }
+        }
+        return
+    }
+
+    Card(
+        onClick = handleCardClick,
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics {
+                onClick(label = copyClickLabel, action = null)
+            },
+        shape = MaterialTheme.shapes.small,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -992,7 +1291,7 @@ private fun RewriteLogCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .clip(if (isMiuix) miuixShape(6.dp) else MaterialTheme.shapes.extraSmall)
+                        .clip(MaterialTheme.shapes.extraSmall)
                         .background(tagColor.copy(alpha = badgeBgAlpha))
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
@@ -1090,35 +1389,6 @@ private fun RewriteLogCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-        }
-    }
-
-    if (isMiuix) {
-        MiuixCard(
-            onClick = handleCardClick,
-            modifier = modifier
-                .fillMaxWidth()
-                .semantics {
-                    onClick(label = copyClickLabel, action = null)
-                },
-            cornerRadius = 16.dp,
-            pressFeedbackType = if (reducedMotion) PressFeedbackType.None else PressFeedbackType.Sink
-        ) {
-            logContent()
-        }
-    } else {
-        Card(
-            onClick = handleCardClick,
-            modifier = modifier
-                .fillMaxWidth()
-                .semantics {
-                    onClick(label = copyClickLabel, action = null)
-                },
-            shape = MaterialTheme.shapes.small,
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-        ) {
-            logContent()
         }
     }
 }

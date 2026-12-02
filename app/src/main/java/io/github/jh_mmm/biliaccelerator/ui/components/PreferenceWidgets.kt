@@ -51,12 +51,15 @@ import io.github.jh_mmm.biliaccelerator.ui.theme.UiStyle
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.SpinnerEntry
 import top.yukonga.miuix.kmp.extra.SuperArrow
 import top.yukonga.miuix.kmp.extra.SuperSwitch
 import top.yukonga.miuix.kmp.extra.WindowDropdown
+import top.yukonga.miuix.kmp.extra.WindowSpinner
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
+import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
 import top.yukonga.miuix.kmp.basic.Slider as MiuixOfficialSlider
 import top.yukonga.miuix.kmp.basic.SliderDefaults as MiuixSliderDefaults
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
@@ -129,7 +132,7 @@ private fun MiuixPreferenceStartIcon(
                 enabled -> MiuixTheme.colorScheme.onSurfaceSecondary
                 else -> MiuixTheme.colorScheme.disabledOnSecondaryVariant
             }
-            Icon(
+            MiuixIcon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = resolvedTint,
@@ -266,6 +269,66 @@ fun PreferenceInlineDropdownItem(
         val safeIndex = if (items.isNotEmpty()) selectedIndex.coerceIn(0, items.lastIndex) else 0
         WindowDropdown(
             items = items,
+            selectedIndex = safeIndex,
+            title = title,
+            summary = summary,
+            startAction = MiuixPreferenceStartIcon(
+                icon = icon,
+                reserveIconSpace = reserveIconSpace,
+                enabled = enabled
+            ),
+            maxHeight = maxPopupHeight,
+            enabled = enabled,
+            onSelectedIndexChange = onSelectedIndexChange,
+            modifier = modifier
+        )
+        return
+    }
+
+    PreferenceDropdownItem(
+        title = title,
+        selectedValue = selectedValueDisplay,
+        onClick = onMaterialDialogClick,
+        modifier = modifier,
+        summary = summary,
+        icon = icon,
+        reserveIconSpace = reserveIconSpace,
+        enabled = enabled
+    )
+}
+
+data class PreferenceSpinnerOption(
+    val title: String,
+    val summary: String? = null
+)
+
+/**
+ * Inline single-choice preference with per-option descriptions:
+ * - In MIUIX style: delegates to official [WindowSpinner] ([SpinnerEntry] with title + summary).
+ * - In Material 3 style: renders the Material 3 selector row and invokes [onMaterialDialogClick].
+ */
+@Composable
+fun PreferenceSpinnerItem(
+    title: String,
+    options: List<PreferenceSpinnerOption>,
+    selectedIndex: Int,
+    onSelectedIndexChange: (Int) -> Unit,
+    selectedValueDisplay: String,
+    onMaterialDialogClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    summary: String? = null,
+    icon: ImageVector? = null,
+    reserveIconSpace: Boolean = false,
+    enabled: Boolean = true,
+    maxPopupHeight: Dp? = 360.dp
+) {
+    if (LocalUiStyle.current == UiStyle.MIUIX) {
+        val safeIndex = if (options.isNotEmpty()) selectedIndex.coerceIn(0, options.lastIndex) else 0
+        val entries = remember(options) {
+            options.map { SpinnerEntry(title = it.title, summary = it.summary) }
+        }
+        WindowSpinner(
+            items = entries,
             selectedIndex = safeIndex,
             title = title,
             summary = summary,

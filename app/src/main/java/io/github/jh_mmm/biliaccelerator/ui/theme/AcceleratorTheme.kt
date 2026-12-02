@@ -42,9 +42,9 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.theme.darkColorScheme as miuixDarkColorScheme
-import top.yukonga.miuix.kmp.theme.lightColorScheme as miuixLightColorScheme
+import top.yukonga.miuix.kmp.theme.ThemeController
 
 // Brand accent colors (decorative / large accents)
 val BiliBlue = Color(0xFF00AEEC)
@@ -609,11 +609,16 @@ fun AcceleratorTheme(
             if (isMaterialStyle) {
                 content()
             } else {
-                val miuixColors = remember(darkTheme) {
-                    if (darkTheme) miuixDarkColorScheme() else miuixLightColorScheme()
+                val colorSchemeMode = when (preferences.themeMode) {
+                    UiThemeMode.SYSTEM -> ColorSchemeMode.System
+                    UiThemeMode.LIGHT -> ColorSchemeMode.Light
+                    UiThemeMode.DARK -> ColorSchemeMode.Dark
+                }
+                val themeController = remember(colorSchemeMode) {
+                    ThemeController(colorSchemeMode = colorSchemeMode)
                 }
                 MiuixTheme(
-                    colors = miuixColors,
+                    controller = themeController,
                     smoothRounding = true,
                     content = content
                 )

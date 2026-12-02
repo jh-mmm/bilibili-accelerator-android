@@ -56,6 +56,7 @@ import io.github.jh_mmm.biliaccelerator.ui.theme.UiStyle
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.miuixShape
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
+import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
 
 private val MaxAboutContentWidth = 840.dp
@@ -222,7 +223,7 @@ private fun AboutHeaderCard(
                             .clip(iconShape)
                     )
                 } else {
-                    Icon(
+                    MiuixIcon(
                         imageVector = Icons.Outlined.RocketLaunch,
                         contentDescription = null,
                         modifier = Modifier

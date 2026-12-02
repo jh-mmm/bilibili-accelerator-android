@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -56,9 +58,11 @@ import io.github.jh_mmm.biliaccelerator.ui.theme.isReducedMotionEnabled
 import io.github.jh_mmm.biliaccelerator.ui.theme.isTouchExplorationEnabled
 import io.github.jh_mmm.biliaccelerator.ui.theme.resolveUseFloatingBottomBar
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.Scaffold as MiuixScaffold
 import top.yukonga.miuix.kmp.basic.SnackbarDuration as MiuixSnackbarDuration
 import top.yukonga.miuix.kmp.basic.SnackbarHost as MiuixSnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState as MiuixSnackbarHostState
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 fun AcceleratorApp(
@@ -132,7 +136,18 @@ fun AcceleratorApp(
         isFloatingBarVisibleByScroll = true
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    val isMiuix = uiPreferences.style == UiStyle.MIUIX
+    val rootSurfaceColor = if (isMiuix) {
+        MiuixTheme.colorScheme.surface
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(rootSurfaceColor)
+    ) {
         val useNavigationRail = maxWidth >= 600.dp
 
         val bottomBarScrollConnection = remember(useFloating, useNavigationRail, touchExplorationEnabled) {
@@ -175,6 +190,101 @@ fun AcceleratorApp(
             navBarBottom + 16.dp
         }
 
+        val tabContent: @Composable () -> Unit = {
+            Crossfade(
+                targetState = currentDestination,
+                animationSpec = if (reducedMotion) snap() else tween(),
+                label = "tab_crossfade",
+                modifier = Modifier.fillMaxSize()
+            ) { destination ->
+                when (destination) {
+                    TopLevelDestination.DASHBOARD -> {
+                        DashboardScreen(
+                            state = state,
+                            snapshot = snapshot,
+                            config = config,
+                            listState = dashboardListState,
+                            onRefresh = {
+                                onRefresh()
+                            },
+                            onManualRefreshFeedback = {
+                                showSnackbar(refreshedMessage)
+                            },
+                            onExportDiagnostic = onExportDiagnostic,
+                            onLogClick = onLogClick,
+                            uposEntries = uposEntries,
+                            uposValues = uposValues,
+                            bottomContentPadding = bottomContentPadding,
+                            bottomBarScrollConnection = if (useNavigationRail) null else bottomBarScrollConnection
+                        )
+                    }
+                    TopLevelDestination.SETTINGS -> {
+                        SettingsScreen(
+                            config = config,
+                            onConfigChange = onConfigChange,
+                            uiPreferences = uiPreferences,
+                            onUiPreferencesChange = onUiPreferencesChange,
+                            mainListState = settingsMainListState,
+                            onClearStats = {
+                                onClearStats()
+                                showSnackbar(statsClearedMessage)
+                            },
+                            onExportDiagnostic = {
+                                onExportDiagnostic()
+                                showSnackbar(diagCopiedMessage)
+                            },
+                            uposEntries = uposEntries,
+                            uposValues = uposValues,
+                            bottomContentPadding = bottomContentPadding,
+                            bottomBarScrollConnection = if (useNavigationRail) null else bottomBarScrollConnection,
+                            onSubPageStateChange = { inSubPage -> isInSettingsSubPage = inSubPage }
+                        )
+                    }
+                    TopLevelDestination.ABOUT -> {
+                        AboutScreen(
+                            versionName = versionName,
+                            versionCode = versionCode,
+                            listState = aboutListState,
+                            bottomContentPadding = bottomContentPadding,
+                            bottomBarScrollConnection = if (useNavigationRail) null else bottomBarScrollConnection
+                        )
+                    }
+                }
+            }
+        }
+
+        val animatedBottomBar: @Composable () -> Unit = {
+            AnimatedVisibility(
+                visible = showBottomBar,
+                enter = if (reducedMotion) {
+                    fadeIn(snap())
+                } else {
+                    slideInVertically(tween(220)) { it } + fadeIn(tween(180))
+                },
+                exit = if (reducedMotion) {
+                    fadeOut(snap())
+                } else {
+                    slideOutVertically(tween(180)) { it } + fadeOut(tween(140))
+                }
+            ) {
+                AcceleratorBottomBar(
+                    destinations = TopLevelDestination.entries,
+                    currentDestination = currentDestination,
+                    onNavigateToDestination = { dest ->
+                        currentDestination = dest
+                        if (dest != TopLevelDestination.SETTINGS) {
+                            isInSettingsSubPage = false
+                        }
+                    },
+                    modifier = Modifier.onSizeChanged { size ->
+                        if (size.height > 0) {
+                            measuredBottomBarHeightPx = size.height
+                        }
+                    }
+                )
+            }
+        }
+
         Row(modifier = Modifier.fillMaxSize()) {
             if (useNavigationRail) {
                 AcceleratorNavigationRail(
@@ -190,81 +300,37 @@ fun AcceleratorApp(
                 )
             }
 
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-            ) {
-                Crossfade(
-                    targetState = currentDestination,
-                    animationSpec = if (reducedMotion) snap() else tween(),
-                    label = "tab_crossfade",
-                    modifier = Modifier.fillMaxSize()
-                ) { destination ->
-                    when (destination) {
-                        TopLevelDestination.DASHBOARD -> {
-                            DashboardScreen(
-                                state = state,
-                                snapshot = snapshot,
-                                config = config,
-                                listState = dashboardListState,
-                                onRefresh = {
-                                    onRefresh()
-                                },
-                                onManualRefreshFeedback = {
-                                    showSnackbar(refreshedMessage)
-                                },
-                                onExportDiagnostic = onExportDiagnostic,
-                                onLogClick = onLogClick,
-                                uposEntries = uposEntries,
-                                uposValues = uposValues,
-                                bottomContentPadding = bottomContentPadding,
-                                bottomBarScrollConnection = if (useNavigationRail) null else bottomBarScrollConnection
-                            )
-                        }
-                        TopLevelDestination.SETTINGS -> {
-                            SettingsScreen(
-                                config = config,
-                                onConfigChange = onConfigChange,
-                                uiPreferences = uiPreferences,
-                                onUiPreferencesChange = onUiPreferencesChange,
-                                mainListState = settingsMainListState,
-                                onClearStats = {
-                                    onClearStats()
-                                    showSnackbar(statsClearedMessage)
-                                },
-                                onExportDiagnostic = {
-                                    onExportDiagnostic()
-                                    showSnackbar(diagCopiedMessage)
-                                },
-                                uposEntries = uposEntries,
-                                uposValues = uposValues,
-                                bottomContentPadding = bottomContentPadding,
-                                bottomBarScrollConnection = if (useNavigationRail) null else bottomBarScrollConnection,
-                                onSubPageStateChange = { inSubPage -> isInSettingsSubPage = inSubPage }
-                            )
-                        }
-                        TopLevelDestination.ABOUT -> {
-                            AboutScreen(
-                                versionName = versionName,
-                                versionCode = versionCode,
-                                listState = aboutListState,
-                                bottomContentPadding = bottomContentPadding,
-                                bottomBarScrollConnection = if (useNavigationRail) null else bottomBarScrollConnection
-                            )
+            if (isMiuix) {
+                MiuixScaffold(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    containerColor = MiuixTheme.colorScheme.surface,
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                    snackbarHost = {
+                        MiuixSnackbarHost(
+                            state = miuixSnackbarHostState,
+                            modifier = Modifier
+                                .padding(horizontal = 16.dp)
+                                .padding(bottom = if (showBottomBar) 8.dp else navBarBottom + 16.dp)
+                        )
+                    },
+                    bottomBar = {
+                        if (!useNavigationRail) {
+                            animatedBottomBar()
                         }
                     }
+                ) { _ ->
+                    tabContent()
                 }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                ) {
+                    tabContent()
 
-                if (uiPreferences.style == UiStyle.MIUIX) {
-                    MiuixSnackbarHost(
-                        state = miuixSnackbarHostState,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(horizontal = 16.dp)
-                            .padding(bottom = snackbarBottomPadding)
-                    )
-                } else {
                     SnackbarHost(
                         hostState = snackbarHostState,
                         modifier = Modifier
@@ -272,38 +338,11 @@ fun AcceleratorApp(
                             .padding(horizontal = 16.dp)
                             .padding(bottom = snackbarBottomPadding)
                     )
-                }
 
-                if (!useNavigationRail) {
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = showBottomBar,
-                        enter = if (reducedMotion) {
-                            fadeIn(snap())
-                        } else {
-                            slideInVertically(tween(220)) { it } + fadeIn(tween(180))
-                        },
-                        exit = if (reducedMotion) {
-                            fadeOut(snap())
-                        } else {
-                            slideOutVertically(tween(180)) { it } + fadeOut(tween(140))
-                        },
-                        modifier = Modifier.align(Alignment.BottomCenter)
-                    ) {
-                        AcceleratorBottomBar(
-                            destinations = TopLevelDestination.entries,
-                            currentDestination = currentDestination,
-                            onNavigateToDestination = { dest ->
-                                currentDestination = dest
-                                if (dest != TopLevelDestination.SETTINGS) {
-                                    isInSettingsSubPage = false
-                                }
-                            },
-                            modifier = Modifier.onSizeChanged { size ->
-                                if (size.height > 0) {
-                                    measuredBottomBarHeightPx = size.height
-                                }
-                            }
-                        )
+                    if (!useNavigationRail) {
+                        Box(modifier = Modifier.align(Alignment.BottomCenter)) {
+                            animatedBottomBar()
+                        }
                     }
                 }
             }

@@ -52,6 +52,7 @@ import io.github.jh_mmm.biliaccelerator.ui.theme.UiStyle
 import io.github.jh_mmm.biliaccelerator.ui.theme.isReducedMotionEnabled
 import io.github.jh_mmm.biliaccelerator.ui.theme.resolveUseFloatingBottomBar
 import top.yukonga.miuix.kmp.basic.FloatingNavigationBar
+import top.yukonga.miuix.kmp.basic.FloatingNavigationBarDefaults
 import top.yukonga.miuix.kmp.basic.FloatingNavigationBarDisplayMode
 import top.yukonga.miuix.kmp.basic.FloatingNavigationBarItem
 import top.yukonga.miuix.kmp.basic.NavigationBarDisplayMode
@@ -185,7 +186,7 @@ private fun MiuixFloatingBottomBar(
     FloatingNavigationBar(
         modifier = modifier,
         mode = FloatingNavigationBarDisplayMode.IconAndText,
-        shadowElevation = 4.dp,
+        shadowElevation = FloatingNavigationBarDefaults.ShadowElevation,
         showDivider = true
     ) {
         destinations.forEach { dest ->
