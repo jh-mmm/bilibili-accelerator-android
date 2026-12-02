@@ -80,15 +80,27 @@ jobs:
           ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASS: ${{ secrets.KEY_PASSWORD }}
 
-      - name: Run Lint & Unit Tests
+      - name: Run Unit Tests
         run: |
           set -o pipefail
-          ./gradlew lintDebug testDebugUnitTest --stacktrace 2>&1 | tee build.log
+          ./gradlew testDebugUnitTest --stacktrace 2>&1 | tee test.log
           STATUS=${PIPESTATUS[0]}
-          if [ $STATUS -ne 0 ] || grep -q "BUILD FAILED" build.log; then
-            ERR=$(grep -E "(e: |error:|FAILURE:|FAILED)" build.log | head -n 20 | tr '\n' ' ')
-            echo "::error::Gradle Error: $ERR"
-            tail -n 100 build.log
+          if [ $STATUS -ne 0 ] || grep -q "BUILD FAILED" test.log; then
+            ERR=$(grep -E "(e: |error:|FAILURE:|FAILED)" test.log | head -n 20 | tr '\n' ' ')
+            echo "::error::Unit Test Error: $ERR"
+            tail -n 100 test.log
+            exit 1
+          fi
+
+      - name: Run Lint
+        run: |
+          set -o pipefail
+          ./gradlew lintDebug --stacktrace 2>&1 | tee lint.log
+          STATUS=${PIPESTATUS[0]}
+          if [ $STATUS -ne 0 ] || grep -q "BUILD FAILED" lint.log; then
+            ERR=$(grep -E "(e: |error:|FAILURE:|FAILED)" lint.log | head -n 20 | tr '\n' ' ')
+            echo "::error::Lint Error: $ERR"
+            tail -n 100 lint.log
             exit 1
           fi
 
