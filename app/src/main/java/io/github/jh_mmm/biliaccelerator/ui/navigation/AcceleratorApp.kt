@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -57,6 +56,9 @@ import io.github.jh_mmm.biliaccelerator.ui.theme.isReducedMotionEnabled
 import io.github.jh_mmm.biliaccelerator.ui.theme.isTouchExplorationEnabled
 import io.github.jh_mmm.biliaccelerator.ui.theme.resolveUseFloatingBottomBar
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.SnackbarDuration as MiuixSnackbarDuration
+import top.yukonga.miuix.kmp.basic.SnackbarHost as MiuixSnackbarHost
+import top.yukonga.miuix.kmp.basic.SnackbarHostState as MiuixSnackbarHostState
 
 @Composable
 fun AcceleratorApp(
@@ -86,6 +88,7 @@ fun AcceleratorApp(
     val aboutListState = rememberLazyListState()
 
     val snackbarHostState = remember { SnackbarHostState() }
+    val miuixSnackbarHostState = remember { MiuixSnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     val statsClearedMessage = stringResource(R.string.toast_stats_cleared)
     val diagCopiedMessage = stringResource(R.string.toast_diag_copied)
@@ -93,11 +96,19 @@ fun AcceleratorApp(
 
     fun showSnackbar(message: String) {
         coroutineScope.launch {
-            snackbarHostState.currentSnackbarData?.dismiss()
-            snackbarHostState.showSnackbar(
-                message = message,
-                duration = SnackbarDuration.Short
-            )
+            if (uiPreferences.style == UiStyle.MIUIX) {
+                miuixSnackbarHostState.newestSnackbarData()?.dismiss()
+                miuixSnackbarHostState.showSnackbar(
+                    message = message,
+                    duration = MiuixSnackbarDuration.Short
+                )
+            } else {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                snackbarHostState.showSnackbar(
+                    message = message,
+                    duration = SnackbarDuration.Short
+                )
+            }
         }
     }
 
@@ -186,11 +197,7 @@ fun AcceleratorApp(
             ) {
                 Crossfade(
                     targetState = currentDestination,
-                    animationSpec = when {
-                        reducedMotion -> snap()
-                        uiPreferences.style == UiStyle.MATERIAL3_EXPRESSIVE -> MaterialTheme.motionScheme.defaultEffectsSpec()
-                        else -> tween()
-                    },
+                    animationSpec = if (reducedMotion) snap() else tween(),
                     label = "tab_crossfade",
                     modifier = Modifier.fillMaxSize()
                 ) { destination ->
@@ -249,13 +256,23 @@ fun AcceleratorApp(
                     }
                 }
 
-                SnackbarHost(
-                    hostState = snackbarHostState,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(horizontal = 16.dp)
-                        .padding(bottom = snackbarBottomPadding)
-                )
+                if (uiPreferences.style == UiStyle.MIUIX) {
+                    MiuixSnackbarHost(
+                        state = miuixSnackbarHostState,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(horizontal = 16.dp)
+                            .padding(bottom = snackbarBottomPadding)
+                    )
+                } else {
+                    SnackbarHost(
+                        hostState = snackbarHostState,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(horizontal = 16.dp)
+                            .padding(bottom = snackbarBottomPadding)
+                    )
+                }
 
                 if (!useNavigationRail) {
                     androidx.compose.animation.AnimatedVisibility(

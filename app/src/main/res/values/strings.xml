@@ -11,8 +11,6 @@
     <string name="state_enabled">已开启</string>
     <string name="state_disabled">已关闭</string>
     <string name="state_stopped">已停用</string>
-    <string name="state_expanded">已展开</string>
-    <string name="state_collapsed">已折叠</string>
     <string name="state_copied">已复制</string>
 
     <!-- Theme & UI Style Options -->
@@ -21,7 +19,6 @@
     <string name="theme_mode_dark">深色模式</string>
     <string name="ui_style_miuix">MIUIX</string>
     <string name="ui_style_material3">Material 3</string>
-    <string name="ui_style_material3_expressive">Material 3 Expressive</string>
     <string name="bottom_bar_follow_style">跟随界面风格</string>
     <string name="bottom_bar_floating">悬浮底栏</string>
     <string name="bottom_bar_docked">固定底栏</string>
@@ -77,6 +74,10 @@
     <string name="log_tag_upos">UPOS 重定向</string>
     <string name="log_clipboard_format">时间: %1$s\n来源: %2$s\n重定向至: %3$s\n策略: %4$s</string>
     <string name="snackbar_refreshed">状态与统计已刷新</string>
+    <string name="ptr_pull_to_refresh">下拉刷新</string>
+    <string name="ptr_release_to_refresh">释放刷新</string>
+    <string name="ptr_refreshing">正在刷新…</string>
+    <string name="ptr_refresh_complete">刷新成功</string>
 
     <!-- Status Detail Dialog -->
     <string name="title_status_detail">模块状态与诊断</string>
@@ -127,8 +128,6 @@
     <string name="label_force_upos">全局强制统一 UPOS 线路</string>
     <string name="summary_force_upos">忽略服务端下发调度，强行覆盖全部视频流</string>
     <string name="summary_force_upos_disabled_auto">非 BTR 智能路由已接管自动切源，关闭智能路由或开启 BTR 后可用</string>
-    <string name="label_routing_algo_disclosure">查看路由与调度算法说明</string>
-    <string name="details_routing_algo">• 启用 BTR 时：优先基于多源分片的实时下载吞吐动态择优，不依赖单纯 RTT 测速排序。\n• 关闭 BTR 且开启智能路由时：采用 Shaka 双半衰期 EWMA 监测真实吞吐与缓冲状态，卡顿或低速时对双候选节点执行 768KB Range 竞速，仅在获胜节点达到 1.5x 增益时平滑切源。</string>
     <string name="label_enable_pcdn_block">拦截 PCDN 调度节点</string>
     <string name="summary_enable_pcdn_block">阻断低质 P2P/CDN 调度，回退至官方高质量骨干网</string>
     <string name="label_mcdn_settings">MCDN 策略配置</string>
@@ -148,7 +147,10 @@
     <string name="btn_clear_stats">清空统计数据</string>
     <string name="summary_clear_stats">重置总重定向、拦截及已规避节点记录</string>
     <string name="label_ui_style">界面渲染风格</string>
-    <string name="summary_ui_style">支持 MIUIX、Material 3 与 Material 3 Expressive 实时切换</string>
+    <string name="summary_ui_style">支持 MIUIX 与 Material 3 实时切换</string>
+    <string name="label_dynamic_color">莫奈动态取色</string>
+    <string name="summary_dynamic_color">从系统壁纸提取动态配色（Material You），关闭则使用静态品牌配色</string>
+    <string name="summary_dynamic_color_requires_m3">切换至 Material 3 风格后生效</string>
     <string name="label_bottom_bar_style">底栏显示样式</string>
     <string name="summary_bottom_bar_style">支持悬浮底栏、固定底栏或跟随界面风格自动切换</string>
     <string name="label_theme_mode">主题外观模式</string>

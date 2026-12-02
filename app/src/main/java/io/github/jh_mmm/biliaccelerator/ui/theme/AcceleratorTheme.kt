@@ -12,9 +12,7 @@ import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -33,17 +31,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.darkColorScheme as miuixDarkColorScheme
+import top.yukonga.miuix.kmp.theme.lightColorScheme as miuixLightColorScheme
 
 // Brand accent colors (decorative / large accents)
 val BiliBlue = Color(0xFF00AEEC)
@@ -55,18 +56,20 @@ val BiliBlueTextDark = Color(0xFF56CEFF)
 val BiliPinkTextLight = Color(0xFFB82E58)
 val BiliPinkTextDark = Color(0xFFFFB0C7)
 
-// Miuix / HyperOS Colors (WCAG AA compliant contrast on card & page surfaces)
-val MiuixLightBackground = Color(0xFFF4F5F7)
+// Miuix / HyperOS Colors aligned with official compose-miuix-ui palette
+val MiuixPrimaryLight = Color(0xFF3482FF)
+val MiuixPrimaryDark = Color(0xFF277AF7)
+val MiuixLightBackground = Color(0xFFF7F7F7)
 val MiuixLightCard = Color(0xFFFFFFFF)
-val MiuixLightTextPrimary = Color(0xFF191919)
-val MiuixLightTextSecondary = Color(0xFF595D66)
-val MiuixLightDivider = Color(0xFFD8DCE2)
+val MiuixLightTextPrimary = Color(0xFF000000)
+val MiuixLightTextSecondary = Color(0x99000000)
+val MiuixLightDivider = Color(0xFFE0E0E0)
 
-val MiuixDarkBackground = Color(0xFF101010)
-val MiuixDarkCard = Color(0xFF1E1E20)
+val MiuixDarkBackground = Color(0xFF000000)
+val MiuixDarkCard = Color(0xFF242424)
 val MiuixDarkTextPrimary = Color(0xFFF2F2F2)
-val MiuixDarkTextSecondary = Color(0xFFA8ABB2)
-val MiuixDarkDivider = Color(0xFF34363C)
+val MiuixDarkTextSecondary = Color(0x80FFFFFF)
+val MiuixDarkDivider = Color(0xFF393939)
 
 @Immutable
 data class AcceleratorSemanticColors(
@@ -82,14 +85,17 @@ data class AcceleratorSemanticColors(
     val activeEffectiveBadgeBg: Color,
     val activeEffectiveBadgeText: Color,
     val activeEffectiveWatermark: Color,
+    val activeEffectiveOnContainer: Color,
     val activeHeartbeatContainer: Color,
     val activeHeartbeatBadgeBg: Color,
     val activeHeartbeatBadgeText: Color,
     val activeHeartbeatWatermark: Color,
+    val activeHeartbeatOnContainer: Color,
     val inactiveContainer: Color,
     val inactiveBadgeBg: Color,
     val inactiveBadgeText: Color,
     val inactiveWatermark: Color,
+    val inactiveOnContainer: Color,
     val heroTitle: Color,
     val heroSubtitle: Color,
     val heroMeta: Color,
@@ -100,7 +106,7 @@ data class AcceleratorSemanticColors(
 )
 
 // Tuned to maintain >= 4.5:1 text contrast even on tinted log badge backgrounds (10% tint over card)
-private val LightSemanticColors = AcceleratorSemanticColors(
+internal val LightSemanticColors = AcceleratorSemanticColors(
     brandMetric = BiliBlueTextLight,
     pcdn = Color(0xFFB71C1C),
     mcdn = Color(0xFF9A3F00),
@@ -113,14 +119,17 @@ private val LightSemanticColors = AcceleratorSemanticColors(
     activeEffectiveBadgeBg = Color(0xFFC2EFCF),
     activeEffectiveBadgeText = Color(0xFF0B6B36),
     activeEffectiveWatermark = Color(0xFF1B8A4B),
+    activeEffectiveOnContainer = Color(0xFF092A16),
     activeHeartbeatContainer = Color(0xFFE1F4FD),
     activeHeartbeatBadgeBg = Color(0xFFC2E7FA),
     activeHeartbeatBadgeText = Color(0xFF005F87),
     activeHeartbeatWatermark = Color(0xFF0073A3),
+    activeHeartbeatOnContainer = Color(0xFF001F2A),
     inactiveContainer = Color(0xFFFCECEC),
     inactiveBadgeBg = Color(0xFFF9D2D2),
     inactiveBadgeText = Color(0xFFB3261E),
     inactiveWatermark = Color(0xFFC62828),
+    inactiveOnContainer = Color(0xFF410E0B),
     heroTitle = Color(0xFF14171A),
     heroSubtitle = Color(0xFF2D333B),
     heroMeta = Color(0xFF3E454E),
@@ -130,7 +139,7 @@ private val LightSemanticColors = AcceleratorSemanticColors(
     sliderThumbBorder = Color(0xFF5F6670)
 )
 
-private val DarkSemanticColors = AcceleratorSemanticColors(
+internal val DarkSemanticColors = AcceleratorSemanticColors(
     brandMetric = BiliBlueTextDark,
     pcdn = Color(0xFFFF9A92),
     mcdn = Color(0xFFFFC266),
@@ -143,14 +152,17 @@ private val DarkSemanticColors = AcceleratorSemanticColors(
     activeEffectiveBadgeBg = Color(0xFF1E4D31),
     activeEffectiveBadgeText = Color(0xFF7CEFA9),
     activeEffectiveWatermark = Color(0xFF2ECC71),
+    activeEffectiveOnContainer = Color(0xFFD5F9E0),
     activeHeartbeatContainer = Color(0xFF112938),
     activeHeartbeatBadgeBg = Color(0xFF193D54),
     activeHeartbeatBadgeText = Color(0xFF7DD8FF),
     activeHeartbeatWatermark = Color(0xFF00AEEC),
+    activeHeartbeatOnContainer = Color(0xFFD2F0FF),
     inactiveContainer = Color(0xFF381818),
     inactiveBadgeBg = Color(0xFF542323),
     inactiveBadgeText = Color(0xFFFFB4AB),
     inactiveWatermark = Color(0xFFEF5350),
+    inactiveOnContainer = Color(0xFFFFDAD6),
     heroTitle = Color(0xFFF5F5F5),
     heroSubtitle = Color(0xFFE0E3E8),
     heroMeta = Color(0xFFC8CDD4),
@@ -160,63 +172,85 @@ private val DarkSemanticColors = AcceleratorSemanticColors(
     sliderThumbBorder = Color(0xFF1C2026)
 )
 
-private val MiuixLightColorScheme = lightColorScheme(
-    primary = BiliBlueTextLight,
+internal val MiuixLightColorScheme = lightColorScheme(
+    primary = MiuixPrimaryLight,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFD5EFFC),
-    onPrimaryContainer = Color(0xFF00354B),
+    primaryContainer = Color(0xFFEAF2FF),
+    onPrimaryContainer = MiuixPrimaryLight,
     secondary = BiliPinkTextLight,
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFFFD9E2),
-    onSecondaryContainer = Color(0xFF3E001D),
-    error = Color(0xFFB3261E),
+    secondaryContainer = Color(0xFFF0F0F0),
+    onSecondaryContainer = Color(0xFF303030),
+    tertiary = Color(0xFF53588A),
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFEAF2FF),
+    onTertiaryContainer = MiuixPrimaryLight,
+    error = Color(0xFFE94634),
     onError = Color.White,
-    errorContainer = Color(0xFFF9DEDC),
-    onErrorContainer = Color(0xFF410E0B),
+    errorContainer = Color(0xFFFDF6F4),
+    onErrorContainer = Color(0xFF410002),
     background = MiuixLightBackground,
     onBackground = MiuixLightTextPrimary,
-    surface = MiuixLightCard,
+    surface = MiuixLightBackground,
     onSurface = MiuixLightTextPrimary,
-    surfaceVariant = Color(0xFFEAECEF),
+    surfaceVariant = Color(0xFFF0F0F0),
     onSurfaceVariant = MiuixLightTextSecondary,
+    surfaceDim = Color(0xFFE8E8E8),
+    surfaceBright = Color(0xFFFFFFFF),
     surfaceContainerLowest = Color(0xFFFFFFFF),
     surfaceContainerLow = MiuixLightCard,
-    surfaceContainer = Color(0xFFF0F2F5),
-    surfaceContainerHigh = Color(0xFFE9ECF1),
-    surfaceContainerHighest = Color(0xFFE1E5EC),
-    outline = MiuixLightDivider,
-    outlineVariant = MiuixLightDivider
+    surfaceContainer = MiuixLightCard,
+    surfaceContainerHigh = Color(0xFFE8E8E8),
+    surfaceContainerHighest = Color(0xFFE8E8E8),
+    inverseSurface = Color(0xFF242424),
+    inverseOnSurface = Color(0xFFF2F2F2),
+    inversePrimary = MiuixPrimaryDark,
+    surfaceTint = MiuixPrimaryLight,
+    outline = Color(0xFFD9D9D9),
+    outlineVariant = MiuixLightDivider,
+    scrim = Color(0xFF000000)
 )
 
-private val MiuixDarkColorScheme = darkColorScheme(
-    primary = BiliBlueTextDark,
-    onPrimary = Color(0xFF003547),
-    primaryContainer = Color(0xFF004D6B),
-    onPrimaryContainer = Color(0xFFBCE9FF),
+internal val MiuixDarkColorScheme = darkColorScheme(
+    primary = MiuixPrimaryDark,
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFF2B3B54),
+    onPrimaryContainer = Color(0xFF4788FF),
     secondary = BiliPinkTextDark,
     onSecondary = Color(0xFF5E1132),
-    secondaryContainer = Color(0xFF650033),
-    onSecondaryContainer = Color(0xFFFFD9E2),
-    error = Color(0xFFFFB4AB),
-    onError = Color(0xFF690005),
-    errorContainer = Color(0xFF93000A),
+    secondaryContainer = Color(0xFF434343),
+    onSecondaryContainer = Color(0xFFD9D9D9),
+    tertiary = Color(0xFFBCC2FF),
+    onTertiary = Color(0xFF242A59),
+    tertiaryContainer = Color(0xFF2B3B54),
+    onTertiaryContainer = Color(0xFF4788FF),
+    error = Color(0xFFF12522),
+    onError = Color.White,
+    errorContainer = Color(0xFF2E0603),
     onErrorContainer = Color(0xFFFFDAD6),
     background = MiuixDarkBackground,
     onBackground = MiuixDarkTextPrimary,
-    surface = MiuixDarkCard,
+    surface = MiuixDarkBackground,
     onSurface = MiuixDarkTextPrimary,
-    surfaceVariant = Color(0xFF2C2D32),
+    surfaceVariant = Color(0xFF242424),
     onSurfaceVariant = MiuixDarkTextSecondary,
-    surfaceContainerLowest = Color(0xFF141416),
+    surfaceDim = Color(0xFF000000),
+    surfaceBright = Color(0xFF2D2D2D),
+    surfaceContainerLowest = Color(0xFF141414),
     surfaceContainerLow = MiuixDarkCard,
-    surfaceContainer = Color(0xFF25262A),
-    surfaceContainerHigh = Color(0xFF2D2E34),
-    surfaceContainerHighest = Color(0xFF363840),
-    outline = MiuixDarkDivider,
-    outlineVariant = MiuixDarkDivider
+    surfaceContainer = MiuixDarkCard,
+    surfaceContainerHigh = Color(0xFF242424),
+    surfaceContainerHighest = Color(0xFF2D2D2D),
+    inverseSurface = Color(0xFFE4E5E9),
+    inverseOnSurface = Color(0xFF242424),
+    inversePrimary = MiuixPrimaryLight,
+    surfaceTint = MiuixPrimaryDark,
+    outline = Color(0xFF404040),
+    outlineVariant = MiuixDarkDivider,
+    scrim = Color(0xFF000000)
 )
 
-private val Material3LightColorScheme = lightColorScheme(
+internal val Material3LightColorScheme = lightColorScheme(
     primary = BiliBlueTextLight,
     onPrimary = Color.White,
     primaryContainer = Color(0xFFBBE9FF),
@@ -225,6 +259,10 @@ private val Material3LightColorScheme = lightColorScheme(
     onSecondary = Color.White,
     secondaryContainer = Color(0xFFFFD9E2),
     onSecondaryContainer = Color(0xFF3B071F),
+    tertiary = Color(0xFF53588A),
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFDFE0FF),
+    onTertiaryContainer = Color(0xFF0E1442),
     error = Color(0xFFB3261E),
     onError = Color.White,
     errorContainer = Color(0xFFF9DEDC),
@@ -235,16 +273,23 @@ private val Material3LightColorScheme = lightColorScheme(
     onSurface = Color(0xFF191C1E),
     surfaceVariant = Color(0xFFDFE2E8),
     onSurfaceVariant = Color(0xFF43474E),
+    surfaceDim = Color(0xFFD8DAE0),
+    surfaceBright = Color(0xFFF8F9FC),
     surfaceContainerLowest = Color(0xFFFFFFFF),
     surfaceContainerLow = Color(0xFFF1F4F8),
     surfaceContainer = Color(0xFFEBEEF4),
     surfaceContainerHigh = Color(0xFFE5E8F0),
     surfaceContainerHighest = Color(0xFFDFE3EC),
+    inverseSurface = Color(0xFF2E3135),
+    inverseOnSurface = Color(0xFFF0F1F4),
+    inversePrimary = Color(0xFF64D2FF),
+    surfaceTint = BiliBlueTextLight,
     outline = Color(0xFF73777F),
-    outlineVariant = Color(0xFFC3C7CF)
+    outlineVariant = Color(0xFFC3C7CF),
+    scrim = Color(0xFF000000)
 )
 
-private val Material3DarkColorScheme = darkColorScheme(
+internal val Material3DarkColorScheme = darkColorScheme(
     primary = Color(0xFF64D2FF),
     onPrimary = Color(0xFF003547),
     primaryContainer = Color(0xFF004D66),
@@ -253,6 +298,10 @@ private val Material3DarkColorScheme = darkColorScheme(
     onSecondary = Color(0xFF5E1132),
     secondaryContainer = Color(0xFF7B2948),
     onSecondaryContainer = Color(0xFFFFD9E2),
+    tertiary = Color(0xFFBCC2FF),
+    onTertiary = Color(0xFF242A59),
+    tertiaryContainer = Color(0xFF3B4171),
+    onTertiaryContainer = Color(0xFFDFE0FF),
     error = Color(0xFFFFB4AB),
     onError = Color(0xFF690005),
     errorContainer = Color(0xFF93000A),
@@ -263,13 +312,20 @@ private val Material3DarkColorScheme = darkColorScheme(
     onSurface = Color(0xFFE1E2E5),
     surfaceVariant = Color(0xFF43474E),
     onSurfaceVariant = Color(0xFFC3C7CF),
+    surfaceDim = Color(0xFF111316),
+    surfaceBright = Color(0xFF37393E),
     surfaceContainerLowest = Color(0xFF0C0E11),
     surfaceContainerLow = Color(0xFF1A1D21),
     surfaceContainer = Color(0xFF1F2227),
     surfaceContainerHigh = Color(0xFF292D33),
     surfaceContainerHighest = Color(0xFF34383F),
+    inverseSurface = Color(0xFFE1E2E5),
+    inverseOnSurface = Color(0xFF2E3135),
+    inversePrimary = BiliBlueTextLight,
+    surfaceTint = Color(0xFF64D2FF),
     outline = Color(0xFF8D9199),
-    outlineVariant = Color(0xFF43474E)
+    outlineVariant = Color(0xFF43474E),
+    scrim = Color(0xFF000000)
 )
 
 // Unified Typography scale (minimum 12.sp for readability & CJK line-height balance)
@@ -326,20 +382,29 @@ private val AcceleratorTypography = Typography(
     )
 )
 
-private val ExpressiveShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(28.dp),
-    largeIncreased = RoundedCornerShape(26.dp),
-    extraLargeIncreased = RoundedCornerShape(32.dp),
-    extraExtraLarge = RoundedCornerShape(36.dp)
+// Shape scales mapped to MaterialTheme.shapes roles:
+// extraSmall = tags/badges, small = compact list/log cards, medium = stat/detail cards,
+// large = preference groups / hero cards (M3), extraLarge = hero cards & dialogs
+private val MiuixShapes = Shapes(
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(18.dp),
+    extraLarge = RoundedCornerShape(20.dp)
+)
+
+private val Material3Shapes = Shapes(
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(28.dp)
 )
 
 val LocalResolvedDarkTheme = staticCompositionLocalOf { false }
 val LocalUiStyle = staticCompositionLocalOf { UiStyle.MIUIX }
 val LocalBottomBarStyle = staticCompositionLocalOf { BottomBarStyle.FOLLOW_STYLE }
+val LocalDynamicColorEnabled = staticCompositionLocalOf { false }
 val LocalSemanticColors = staticCompositionLocalOf { LightSemanticColors }
 val LocalReducedMotion = staticCompositionLocalOf { false }
 val LocalTouchExplorationEnabled = staticCompositionLocalOf { false }
@@ -370,37 +435,70 @@ fun resolveUseFloatingBottomBar(
 ): Boolean = when (bottomBarStyle) {
     BottomBarStyle.FLOATING -> true
     BottomBarStyle.DOCKED -> false
-    BottomBarStyle.FOLLOW_STYLE -> style == UiStyle.MIUIX || style == UiStyle.MATERIAL3_EXPRESSIVE
+    BottomBarStyle.FOLLOW_STYLE -> style == UiStyle.MIUIX
 }
 
-fun UiStyle.groupCornerRadius(): Dp = when (this) {
-    UiStyle.MIUIX -> 18.dp
-    UiStyle.MATERIAL3 -> 12.dp
-    UiStyle.MATERIAL3_EXPRESSIVE -> 24.dp
-}
+/**
+ * Resolves [AcceleratorSemanticColors] for the active theme mode, style, and color scheme.
+ *
+ * - In Material 3 mode, inactive and heartbeat hero states bind directly to Material 3 container
+ *   roles (`errorContainer`/`onErrorContainer`, `primaryContainer`/`onPrimaryContainer`),
+ *   and slider tokens bind to `surfaceContainerHighest`/`outline`/`outlineVariant`.
+ * - When Monet Dynamic Color is active, semantic metric/log and success tokens are perceptually
+ *   harmonized toward [colorScheme.primary] via [MonetHarmonizer] while preserving WCAG contrast.
+ */
+internal fun resolveSemanticColors(
+    darkTheme: Boolean,
+    style: UiStyle,
+    isDynamicColorActive: Boolean,
+    colorScheme: ColorScheme
+): AcceleratorSemanticColors {
+    val base = if (darkTheme) DarkSemanticColors else LightSemanticColors
+    if (style == UiStyle.MIUIX) {
+        return base.copy(brandMetric = colorScheme.primary)
+    }
 
-fun UiStyle.cardCornerRadius(): Dp = when (this) {
-    UiStyle.MIUIX -> 16.dp
-    UiStyle.MATERIAL3 -> 12.dp
-    UiStyle.MATERIAL3_EXPRESSIVE -> 22.dp
-}
+    val badgeOverlayAlpha = if (darkTheme) 0.24f else 0.14f
+    val primary = colorScheme.primary
+    fun harmonizeIfDynamic(color: Color): Color =
+        if (isDynamicColorActive) MonetHarmonizer.harmonize(color, primary) else color
 
-fun UiStyle.itemCornerRadius(): Dp = when (this) {
-    UiStyle.MIUIX -> 14.dp
-    UiStyle.MATERIAL3 -> 10.dp
-    UiStyle.MATERIAL3_EXPRESSIVE -> 18.dp
-}
-
-fun UiStyle.heroCornerRadius(): Dp = when (this) {
-    UiStyle.MIUIX -> 20.dp
-    UiStyle.MATERIAL3 -> 16.dp
-    UiStyle.MATERIAL3_EXPRESSIVE -> 28.dp
-}
-
-fun UiStyle.dialogCornerRadius(): Dp = when (this) {
-    UiStyle.MIUIX -> 20.dp
-    UiStyle.MATERIAL3 -> 20.dp
-    UiStyle.MATERIAL3_EXPRESSIVE -> 28.dp
+    return base.copy(
+        brandMetric = primary,
+        pcdn = harmonizeIfDynamic(base.pcdn),
+        mcdn = harmonizeIfDynamic(base.mcdn),
+        upos = harmonizeIfDynamic(base.upos),
+        sched = harmonizeIfDynamic(base.sched),
+        moss = harmonizeIfDynamic(base.moss),
+        btr = harmonizeIfDynamic(base.btr),
+        btrFailover = harmonizeIfDynamic(base.btrFailover),
+        activeEffectiveContainer = harmonizeIfDynamic(base.activeEffectiveContainer),
+        activeEffectiveBadgeBg = harmonizeIfDynamic(base.activeEffectiveBadgeBg),
+        activeEffectiveBadgeText = harmonizeIfDynamic(base.activeEffectiveBadgeText),
+        activeEffectiveWatermark = harmonizeIfDynamic(base.activeEffectiveWatermark),
+        activeEffectiveOnContainer = harmonizeIfDynamic(base.activeEffectiveOnContainer),
+        activeHeartbeatContainer = colorScheme.primaryContainer,
+        activeHeartbeatBadgeBg = colorScheme.primary
+            .copy(alpha = badgeOverlayAlpha)
+            .compositeOver(colorScheme.primaryContainer),
+        activeHeartbeatBadgeText = colorScheme.onPrimaryContainer,
+        activeHeartbeatWatermark = colorScheme.primary,
+        activeHeartbeatOnContainer = colorScheme.onPrimaryContainer,
+        inactiveContainer = colorScheme.errorContainer,
+        inactiveBadgeBg = colorScheme.error
+            .copy(alpha = badgeOverlayAlpha)
+            .compositeOver(colorScheme.errorContainer),
+        inactiveBadgeText = colorScheme.onErrorContainer,
+        inactiveWatermark = colorScheme.error,
+        inactiveOnContainer = colorScheme.onErrorContainer,
+        heroTitle = colorScheme.onSurface,
+        heroSubtitle = colorScheme.onSurfaceVariant,
+        heroMeta = colorScheme.onSurfaceVariant,
+        sliderTrackBg = colorScheme.surfaceContainerHighest,
+        sliderTrackBgDisabled = colorScheme.surfaceContainerHigh,
+        sliderTrackBorder = colorScheme.outline,
+        sliderThumbBorder = colorScheme.outlineVariant
+    )
 }
 
 @Composable
@@ -468,46 +566,58 @@ fun AcceleratorTheme(
         }
     }
 
-    val colors: ColorScheme = when (preferences.style) {
-        UiStyle.MATERIAL3, UiStyle.MATERIAL3_EXPRESSIVE -> {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-            } else {
-                if (darkTheme) Material3DarkColorScheme else Material3LightColorScheme
-            }
+    val isMaterialStyle = preferences.style == UiStyle.MATERIAL3
+    val isDynamicColorActive = isMaterialStyle &&
+        preferences.dynamicColor &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+    val colors: ColorScheme = when {
+        isDynamicColorActive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
-        UiStyle.MIUIX -> {
+        isMaterialStyle -> {
+            if (darkTheme) Material3DarkColorScheme else Material3LightColorScheme
+        }
+        else -> {
             if (darkTheme) MiuixDarkColorScheme else MiuixLightColorScheme
         }
     }
 
-    // Sync brandMetric with active colorScheme.primary so Dynamic Color stays visually cohesive
-    val baseSemanticColors = if (darkTheme) DarkSemanticColors else LightSemanticColors
-    val semanticColors = remember(baseSemanticColors, colors.primary) {
-        baseSemanticColors.copy(brandMetric = colors.primary)
+    val semanticColors = remember(darkTheme, preferences.style, isDynamicColorActive, colors) {
+        resolveSemanticColors(
+            darkTheme = darkTheme,
+            style = preferences.style,
+            isDynamicColorActive = isDynamicColorActive,
+            colorScheme = colors
+        )
     }
 
     CompositionLocalProvider(
         LocalResolvedDarkTheme provides darkTheme,
         LocalUiStyle provides preferences.style,
         LocalBottomBarStyle provides preferences.bottomBarStyle,
+        LocalDynamicColorEnabled provides isDynamicColorActive,
         LocalSemanticColors provides semanticColors,
         LocalReducedMotion provides reducedMotion,
         LocalTouchExplorationEnabled provides touchExplorationEnabled
     ) {
-        if (preferences.style == UiStyle.MATERIAL3_EXPRESSIVE) {
-            MaterialExpressiveTheme(
-                colorScheme = colors,
-                motionScheme = MotionScheme.expressive(),
-                shapes = ExpressiveShapes,
-                content = content
-            )
-        } else {
-            MaterialTheme(
-                colorScheme = colors,
-                typography = AcceleratorTypography,
-                content = content
-            )
+        MaterialTheme(
+            colorScheme = colors,
+            shapes = if (isMaterialStyle) Material3Shapes else MiuixShapes,
+            typography = AcceleratorTypography
+        ) {
+            if (isMaterialStyle) {
+                content()
+            } else {
+                val miuixColors = remember(darkTheme) {
+                    if (darkTheme) miuixDarkColorScheme() else miuixLightColorScheme()
+                }
+                MiuixTheme(
+                    colors = miuixColors,
+                    smoothRounding = true,
+                    content = content
+                )
+            }
         }
     }
 }

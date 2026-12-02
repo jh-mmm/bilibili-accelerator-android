@@ -1,10 +1,8 @@
 package io.github.jh_mmm.biliaccelerator.ui.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -41,7 +39,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -54,6 +51,15 @@ import io.github.jh_mmm.biliaccelerator.ui.theme.LocalUiStyle
 import io.github.jh_mmm.biliaccelerator.ui.theme.UiStyle
 import io.github.jh_mmm.biliaccelerator.ui.theme.isReducedMotionEnabled
 import io.github.jh_mmm.biliaccelerator.ui.theme.resolveUseFloatingBottomBar
+import top.yukonga.miuix.kmp.basic.FloatingNavigationBar
+import top.yukonga.miuix.kmp.basic.FloatingNavigationBarDisplayMode
+import top.yukonga.miuix.kmp.basic.FloatingNavigationBarItem
+import top.yukonga.miuix.kmp.basic.NavigationBarDisplayMode
+import top.yukonga.miuix.kmp.basic.NavigationRailDisplayMode
+import top.yukonga.miuix.kmp.basic.NavigationBar as MiuixNavigationBar
+import top.yukonga.miuix.kmp.basic.NavigationBarItem as MiuixNavigationBarItem
+import top.yukonga.miuix.kmp.basic.NavigationRail as MiuixNavigationRail
+import top.yukonga.miuix.kmp.basic.NavigationRailItem as MiuixNavigationRailItem
 
 @Composable
 fun AcceleratorBottomBar(
@@ -66,28 +72,34 @@ fun AcceleratorBottomBar(
     val bottomBarStyle = LocalBottomBarStyle.current
     val useFloating = resolveUseFloatingBottomBar(uiStyle, bottomBarStyle)
 
-    if (useFloating) {
-        if (uiStyle == UiStyle.MATERIAL3_EXPRESSIVE) {
-            ExpressiveFloatingBottomBar(
-                destinations = destinations,
-                currentDestination = currentDestination,
-                onNavigateToDestination = onNavigateToDestination,
-                modifier = modifier
-            )
-        } else {
+    if (uiStyle == UiStyle.MIUIX) {
+        if (useFloating) {
             MiuixFloatingBottomBar(
                 destinations = destinations,
                 currentDestination = currentDestination,
                 onNavigateToDestination = onNavigateToDestination,
                 modifier = modifier
             )
+        } else {
+            MiuixDockedBottomBar(
+                destinations = destinations,
+                currentDestination = currentDestination,
+                onNavigateToDestination = onNavigateToDestination,
+                modifier = modifier
+            )
         }
+    } else if (useFloating) {
+        Material3FloatingBottomBar(
+            destinations = destinations,
+            currentDestination = currentDestination,
+            onNavigateToDestination = onNavigateToDestination,
+            modifier = modifier
+        )
     } else {
         Material3BottomBar(
             destinations = destinations,
             currentDestination = currentDestination,
             onNavigateToDestination = onNavigateToDestination,
-            isExpressive = uiStyle == UiStyle.MATERIAL3_EXPRESSIVE,
             modifier = modifier
         )
     }
@@ -101,9 +113,25 @@ fun AcceleratorNavigationRail(
     modifier: Modifier = Modifier
 ) {
     val uiStyle = LocalUiStyle.current
-    val isExpressive = uiStyle == UiStyle.MATERIAL3_EXPRESSIVE
-    val motionScheme = MaterialTheme.motionScheme
-    val reducedMotion = isReducedMotionEnabled()
+
+    if (uiStyle == UiStyle.MIUIX) {
+        MiuixNavigationRail(
+            modifier = modifier,
+            showDivider = true,
+            mode = NavigationRailDisplayMode.IconAndText
+        ) {
+            destinations.forEach { dest ->
+                val selected = dest == currentDestination
+                MiuixNavigationRailItem(
+                    selected = selected,
+                    onClick = { onNavigateToDestination(dest) },
+                    icon = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                    label = stringResource(dest.titleRes)
+                )
+            }
+        }
+        return
+    }
 
     NavigationRail(
         modifier = modifier,
@@ -117,22 +145,13 @@ fun AcceleratorNavigationRail(
         destinations.forEach { dest ->
             val selected = dest == currentDestination
             val title = stringResource(dest.titleRes)
-            val iconScale by animateFloatAsState(
-                targetValue = if (!reducedMotion && isExpressive && selected) 1.08f else 1f,
-                animationSpec = if (reducedMotion) snap() else motionScheme.fastSpatialSpec(),
-                label = "rail_icon_scale"
-            )
             NavigationRailItem(
                 selected = selected,
                 onClick = { onNavigateToDestination(dest) },
                 icon = {
                     Icon(
                         imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                        contentDescription = null,
-                        modifier = Modifier.graphicsLayer {
-                            scaleX = iconScale
-                            scaleY = iconScale
-                        }
+                        contentDescription = null
                     )
                 },
                 label = {
@@ -145,17 +164,11 @@ fun AcceleratorNavigationRail(
                     )
                 },
                 colors = NavigationRailItemDefaults.colors(
-                    indicatorColor = if (isExpressive) {
-                        MaterialTheme.colorScheme.secondaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.primaryContainer
-                    },
-                    selectedIconColor = if (isExpressive) {
-                        MaterialTheme.colorScheme.onSecondaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    },
-                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                    selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             )
         }
@@ -163,13 +176,61 @@ fun AcceleratorNavigationRail(
 }
 
 @Composable
-private fun ExpressiveFloatingBottomBar(
+private fun MiuixFloatingBottomBar(
     destinations: List<TopLevelDestination>,
     currentDestination: TopLevelDestination,
     onNavigateToDestination: (TopLevelDestination) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val motionScheme = MaterialTheme.motionScheme
+    FloatingNavigationBar(
+        modifier = modifier,
+        mode = FloatingNavigationBarDisplayMode.IconAndText,
+        shadowElevation = 4.dp,
+        showDivider = true
+    ) {
+        destinations.forEach { dest ->
+            val selected = dest == currentDestination
+            FloatingNavigationBarItem(
+                selected = selected,
+                onClick = { onNavigateToDestination(dest) },
+                icon = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                label = stringResource(dest.titleRes)
+            )
+        }
+    }
+}
+
+@Composable
+private fun MiuixDockedBottomBar(
+    destinations: List<TopLevelDestination>,
+    currentDestination: TopLevelDestination,
+    onNavigateToDestination: (TopLevelDestination) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    MiuixNavigationBar(
+        modifier = modifier,
+        showDivider = true,
+        mode = NavigationBarDisplayMode.IconAndText
+    ) {
+        destinations.forEach { dest ->
+            val selected = dest == currentDestination
+            MiuixNavigationBarItem(
+                selected = selected,
+                onClick = { onNavigateToDestination(dest) },
+                icon = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                label = stringResource(dest.titleRes)
+            )
+        }
+    }
+}
+
+@Composable
+private fun Material3FloatingBottomBar(
+    destinations: List<TopLevelDestination>,
+    currentDestination: TopLevelDestination,
+    onNavigateToDestination: (TopLevelDestination) -> Unit,
+    modifier: Modifier = Modifier
+) {
     val reducedMotion = isReducedMotionEnabled()
     val fontScale = LocalDensity.current.fontScale
 
@@ -193,11 +254,11 @@ private fun ExpressiveFloatingBottomBar(
         Surface(
             shape = if (useStackedLayout) RoundedCornerShape(28.dp) else CircleShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp,
-            shadowElevation = 10.dp,
+            tonalElevation = 0.dp,
+            shadowElevation = 3.dp,
             border = BorderStroke(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                width = 0.8.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)
             ),
             modifier = Modifier
                 .widthIn(max = maxWidth)
@@ -219,8 +280,8 @@ private fun ExpressiveFloatingBottomBar(
                         } else {
                             Color.Transparent
                         },
-                        animationSpec = if (reducedMotion) snap() else motionScheme.fastEffectsSpec(),
-                        label = "expressive_pill_bg"
+                        animationSpec = if (reducedMotion) snap() else tween(180),
+                        label = "m3_floating_pill_bg"
                     )
                     val contentColor by animateColorAsState(
                         targetValue = if (selected) {
@@ -228,13 +289,8 @@ private fun ExpressiveFloatingBottomBar(
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
-                        animationSpec = if (reducedMotion) snap() else motionScheme.fastEffectsSpec(),
-                        label = "expressive_content_color"
-                    )
-                    val iconScale by animateFloatAsState(
-                        targetValue = if (!reducedMotion && selected) 1.08f else 1f,
-                        animationSpec = if (reducedMotion) snap() else motionScheme.fastSpatialSpec(),
-                        label = "expressive_icon_scale"
+                        animationSpec = if (reducedMotion) snap() else tween(180),
+                        label = "m3_floating_content_color"
                     )
                     val title = stringResource(dest.titleRes)
 
@@ -264,12 +320,7 @@ private fun ExpressiveFloatingBottomBar(
                                     imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
                                     contentDescription = null,
                                     tint = contentColor,
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .graphicsLayer {
-                                            scaleX = iconScale
-                                            scaleY = iconScale
-                                        }
+                                    modifier = Modifier.size(20.dp)
                                 )
                                 Text(
                                     text = title,
@@ -290,152 +341,7 @@ private fun ExpressiveFloatingBottomBar(
                                     imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
                                     contentDescription = null,
                                     tint = contentColor,
-                                    modifier = Modifier
-                                        .size(22.dp)
-                                        .graphicsLayer {
-                                            scaleX = iconScale
-                                            scaleY = iconScale
-                                        }
-                                )
-                                Text(
-                                    text = title,
-                                    color = contentColor,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MiuixFloatingBottomBar(
-    destinations: List<TopLevelDestination>,
-    currentDestination: TopLevelDestination,
-    onNavigateToDestination: (TopLevelDestination) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val reducedMotion = isReducedMotionEnabled()
-    val fontScale = LocalDensity.current.fontScale
-
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        val useStackedLayout = maxWidth < 340.dp || fontScale >= 1.3f
-        val compact = maxWidth < 360.dp
-        val itemHorizontalPadding = when {
-            useStackedLayout -> 10.dp
-            compact -> 12.dp
-            else -> 16.dp
-        }
-        val itemSpacing = if (compact || useStackedLayout) 4.dp else 8.dp
-
-        Surface(
-            shape = RoundedCornerShape(if (useStackedLayout) 28.dp else 32.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            tonalElevation = 6.dp,
-            shadowElevation = 8.dp,
-            border = BorderStroke(
-                width = 0.8.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-            ),
-            modifier = Modifier
-                .widthIn(max = maxWidth)
-                .heightIn(min = 64.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .then(if (useStackedLayout) Modifier.fillMaxWidth() else Modifier)
-                    .selectableGroup()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(itemSpacing),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                destinations.forEach { dest ->
-                    val selected = dest == currentDestination
-                    val pillBgColor by animateColorAsState(
-                        targetValue = if (selected) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            Color.Transparent
-                        },
-                        animationSpec = if (reducedMotion) {
-                            snap()
-                        } else {
-                            spring(stiffness = Spring.StiffnessMediumLow)
-                        },
-                        label = "pill_bg"
-                    )
-                    val contentColor by animateColorAsState(
-                        targetValue = if (selected) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        animationSpec = if (reducedMotion) snap() else spring(),
-                        label = "content_color"
-                    )
-                    val title = stringResource(dest.titleRes)
-
-                    Box(
-                        modifier = Modifier
-                            .then(if (useStackedLayout) Modifier.weight(1f) else Modifier)
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(pillBgColor)
-                            .selectable(
-                                selected = selected,
-                                role = Role.Tab,
-                                onClick = { onNavigateToDestination(dest) }
-                            )
-                            .padding(
-                                horizontal = itemHorizontalPadding,
-                                vertical = if (useStackedLayout) 6.dp else 8.dp
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (useStackedLayout) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                    contentDescription = null,
-                                    tint = contentColor,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Text(
-                                    text = title,
-                                    color = contentColor,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        } else {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                    contentDescription = null,
-                                    tint = contentColor,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(22.dp)
                                 )
                                 Text(
                                     text = title,
@@ -460,40 +366,23 @@ private fun Material3BottomBar(
     destinations: List<TopLevelDestination>,
     currentDestination: TopLevelDestination,
     onNavigateToDestination: (TopLevelDestination) -> Unit,
-    isExpressive: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val motionScheme = MaterialTheme.motionScheme
-    val reducedMotion = isReducedMotionEnabled()
-
     NavigationBar(
         modifier = modifier,
-        containerColor = if (isExpressive) {
-            MaterialTheme.colorScheme.surfaceContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLow
-        },
-        tonalElevation = if (isExpressive) 4.dp else 3.dp
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        tonalElevation = 0.dp
     ) {
         destinations.forEach { dest ->
             val selected = dest == currentDestination
             val title = stringResource(dest.titleRes)
-            val iconScale by animateFloatAsState(
-                targetValue = if (!reducedMotion && isExpressive && selected) 1.08f else 1f,
-                animationSpec = if (reducedMotion) snap() else motionScheme.fastSpatialSpec(),
-                label = "docked_icon_scale"
-            )
             NavigationBarItem(
                 selected = selected,
                 onClick = { onNavigateToDestination(dest) },
                 icon = {
                     Icon(
                         imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                        contentDescription = null,
-                        modifier = Modifier.graphicsLayer {
-                            scaleX = iconScale
-                            scaleY = iconScale
-                        }
+                        contentDescription = null
                     )
                 },
                 label = {
@@ -506,17 +395,11 @@ private fun Material3BottomBar(
                     )
                 },
                 colors = NavigationBarItemDefaults.colors(
-                    indicatorColor = if (isExpressive) {
-                        MaterialTheme.colorScheme.secondaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.primaryContainer
-                    },
-                    selectedIconColor = if (isExpressive) {
-                        MaterialTheme.colorScheme.onSecondaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    },
-                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                    selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             )
         }

@@ -18,15 +18,20 @@ class UiPreferencesStore(context: Context) {
         val themeModeStr = prefs.getString(KEY_THEME_MODE, UiThemeMode.SYSTEM.name)
         val styleStr = prefs.getString(KEY_STYLE, UiStyle.MIUIX.name)
         val bottomBarStyleStr = prefs.getString(KEY_BOTTOM_BAR_STYLE, BottomBarStyle.FOLLOW_STYLE.name)
+        val dynamicColor = prefs.getBoolean(KEY_DYNAMIC_COLOR, true)
 
         val themeMode = runCatching { UiThemeMode.valueOf(themeModeStr ?: "") }
             .getOrDefault(UiThemeMode.SYSTEM)
-        val style = runCatching { UiStyle.valueOf(styleStr ?: "") }
-            .getOrDefault(UiStyle.MIUIX)
+        val style = UiStyle.fromStoredName(styleStr)
         val bottomBarStyle = runCatching { BottomBarStyle.valueOf(bottomBarStyleStr ?: "") }
             .getOrDefault(BottomBarStyle.FOLLOW_STYLE)
 
-        return UiPreferences(themeMode = themeMode, style = style, bottomBarStyle = bottomBarStyle)
+        return UiPreferences(
+            themeMode = themeMode,
+            style = style,
+            bottomBarStyle = bottomBarStyle,
+            dynamicColor = dynamicColor
+        )
     }
 
     fun updateThemeMode(mode: UiThemeMode) {
@@ -47,10 +52,17 @@ class UiPreferencesStore(context: Context) {
         _preferences.value = updated
     }
 
+    fun updateDynamicColor(enabled: Boolean) {
+        val updated = _preferences.value.copy(dynamicColor = enabled)
+        prefs.edit().putBoolean(KEY_DYNAMIC_COLOR, enabled).apply()
+        _preferences.value = updated
+    }
+
     companion object {
         private const val PREFS_NAME = "bili_accelerator_ui_prefs"
         private const val KEY_THEME_MODE = "ui_theme_mode"
         private const val KEY_STYLE = "ui_style"
         private const val KEY_BOTTOM_BAR_STYLE = "ui_bottom_bar_style"
+        private const val KEY_DYNAMIC_COLOR = "ui_dynamic_color"
     }
 }

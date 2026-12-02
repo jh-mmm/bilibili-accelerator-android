@@ -172,6 +172,9 @@ class MainActivity : ComponentActivity() {
                         if (newPrefs.bottomBarStyle != uiPreferences.bottomBarStyle) {
                             uiPreferencesStore.updateBottomBarStyle(newPrefs.bottomBarStyle)
                         }
+                        if (newPrefs.dynamicColor != uiPreferences.dynamicColor) {
+                            uiPreferencesStore.updateDynamicColor(newPrefs.dynamicColor)
+                        }
                     },
                     onClearStats = {
                         StatsManager.clearStats(this@MainActivity)

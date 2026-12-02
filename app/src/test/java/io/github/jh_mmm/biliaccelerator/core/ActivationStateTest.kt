@@ -519,8 +519,19 @@ class ActivationStateTest {
             io.github.jh_mmm.biliaccelerator.ui.theme.UiStyle.MIUIX.label
         )
         assertEquals(
-            "Material 3 Expressive",
-            io.github.jh_mmm.biliaccelerator.ui.theme.UiStyle.MATERIAL3_EXPRESSIVE.label
+            "Material 3",
+            io.github.jh_mmm.biliaccelerator.ui.theme.UiStyle.MATERIAL3.label
+        )
+        assertEquals(
+            listOf(
+                io.github.jh_mmm.biliaccelerator.ui.theme.UiStyle.MIUIX,
+                io.github.jh_mmm.biliaccelerator.ui.theme.UiStyle.MATERIAL3
+            ),
+            io.github.jh_mmm.biliaccelerator.ui.theme.UiStyle.entries
+        )
+        assertEquals(
+            io.github.jh_mmm.biliaccelerator.ui.theme.UiStyle.MATERIAL3,
+            io.github.jh_mmm.biliaccelerator.ui.theme.UiStyle.fromStoredName("MATERIAL3_EXPRESSIVE")
         )
         assertEquals(
             "腾讯云国内o1",
@@ -530,7 +541,7 @@ class ActivationStateTest {
         )
         assertTrue(
             io.github.jh_mmm.biliaccelerator.ui.theme.resolveUseFloatingBottomBar(
-                io.github.jh_mmm.biliaccelerator.ui.theme.UiStyle.MATERIAL3_EXPRESSIVE,
+                io.github.jh_mmm.biliaccelerator.ui.theme.UiStyle.MIUIX,
                 io.github.jh_mmm.biliaccelerator.ui.theme.BottomBarStyle.FOLLOW_STYLE
             )
         )
@@ -548,7 +559,7 @@ class ActivationStateTest {
         )
         assertFalse(
             io.github.jh_mmm.biliaccelerator.ui.theme.resolveUseFloatingBottomBar(
-                io.github.jh_mmm.biliaccelerator.ui.theme.UiStyle.MATERIAL3_EXPRESSIVE,
+                io.github.jh_mmm.biliaccelerator.ui.theme.UiStyle.MIUIX,
                 io.github.jh_mmm.biliaccelerator.ui.theme.BottomBarStyle.DOCKED
             )
         )

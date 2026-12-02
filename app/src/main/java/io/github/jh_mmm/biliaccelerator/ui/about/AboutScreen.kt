@@ -31,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -49,12 +50,16 @@ import io.github.jh_mmm.biliaccelerator.ui.components.PreferenceActionItem
 import io.github.jh_mmm.biliaccelerator.ui.components.PreferenceDivider
 import io.github.jh_mmm.biliaccelerator.ui.components.PreferenceGroupCard
 import io.github.jh_mmm.biliaccelerator.ui.components.PreferenceGroupTitle
+import io.github.jh_mmm.biliaccelerator.ui.components.acceleratorOverScrollVertical
 import io.github.jh_mmm.biliaccelerator.ui.theme.LocalUiStyle
-import io.github.jh_mmm.biliaccelerator.ui.theme.groupCornerRadius
+import io.github.jh_mmm.biliaccelerator.ui.theme.UiStyle
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.miuixShape
+import top.yukonga.miuix.kmp.basic.Card as MiuixCard
+import top.yukonga.miuix.kmp.basic.Text as MiuixText
 
 private val MaxAboutContentWidth = 840.dp
 
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun AboutScreen(
     versionName: String,
@@ -66,7 +71,6 @@ fun AboutScreen(
     val context = LocalContext.current
     val density = LocalDensity.current
     val uiStyle = LocalUiStyle.current
-    val cornerRadius = uiStyle.groupCornerRadius()
     val iconSizePx = with(density) { 72.dp.roundToPx().coerceAtLeast(144) }
 
     val appIcon = remember(context, iconSizePx) {
@@ -84,14 +88,15 @@ fun AboutScreen(
         }
     }
 
-    AcceleratorPage(title = stringResource(R.string.title_about)) { pagePadding, scrollBehavior ->
+    AcceleratorPage(title = stringResource(R.string.title_about)) { pagePadding, pageScroll ->
         LazyColumn(
             state = listState,
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(pagePadding)
-                .nestedScroll(scrollBehavior.nestedScrollConnection)
+                .acceleratorOverScrollVertical()
+                .nestedScroll(pageScroll.nestedScrollConnection)
                 .then(
                     if (bottomBarScrollConnection != null) {
                         Modifier.nestedScroll(bottomBarScrollConnection)
@@ -100,8 +105,8 @@ fun AboutScreen(
                     }
                 ),
             contentPadding = PaddingValues(
-                start = 14.dp,
-                end = 14.dp,
+                start = if (uiStyle == UiStyle.MIUIX) 12.dp else 14.dp,
+                end = if (uiStyle == UiStyle.MIUIX) 12.dp else 14.dp,
                 top = 8.dp,
                 bottom = bottomContentPadding
             ),
@@ -109,65 +114,14 @@ fun AboutScreen(
         ) {
             // Header Card: App Info
             item(key = "app-header") {
-                Card(
+                AboutHeaderCard(
+                    appIcon = appIcon,
+                    versionName = versionName,
+                    versionCode = versionCode,
                     modifier = Modifier
                         .widthIn(max = MaxAboutContentWidth)
-                        .fillMaxWidth(),
-                    shape = RoundedCornerShape(cornerRadius),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        if (appIcon != null) {
-                            Image(
-                                bitmap = appIcon,
-                                contentDescription = null,
-                                modifier = Modifier
-                                    .size(72.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Outlined.RocketLaunch,
-                                contentDescription = null,
-                                modifier = Modifier
-                                    .size(72.dp)
-                                    .clip(RoundedCornerShape(16.dp)),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-
-                        Text(
-                            text = stringResource(R.string.app_name),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            textAlign = TextAlign.Center
-                        )
-
-                        Text(
-                            text = stringResource(R.string.about_version_license_format, versionName, versionCode),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Medium,
-                            textAlign = TextAlign.Center
-                        )
-
-                        Text(
-                            text = stringResource(R.string.about_description),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(top = 4.dp)
-                        )
-                    }
-                }
+                        .fillMaxWidth()
+                )
             }
 
             // Group: 项目与开源链接
@@ -236,6 +190,131 @@ fun AboutScreen(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun AboutHeaderCard(
+    appIcon: ImageBitmap?,
+    versionName: String,
+    versionCode: Long,
+    modifier: Modifier = Modifier
+) {
+    if (LocalUiStyle.current == UiStyle.MIUIX) {
+        val iconShape = miuixShape(18.dp)
+        MiuixCard(
+            modifier = modifier,
+            cornerRadius = 16.dp,
+            insideMargin = PaddingValues(20.dp)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (appIcon != null) {
+                    Image(
+                        bitmap = appIcon,
+                        contentDescription = null,
+                        modifier = Modifier
+                            .size(72.dp)
+                            .clip(iconShape)
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Outlined.RocketLaunch,
+                        contentDescription = null,
+                        modifier = Modifier
+                            .size(72.dp)
+                            .clip(iconShape),
+                        tint = MiuixTheme.colorScheme.primary
+                    )
+                }
+
+                MiuixText(
+                    text = stringResource(R.string.app_name),
+                    style = MiuixTheme.textStyles.title3,
+                    fontWeight = FontWeight.Bold,
+                    color = MiuixTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center
+                )
+
+                MiuixText(
+                    text = stringResource(R.string.about_version_license_format, versionName, versionCode),
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center
+                )
+
+                MiuixText(
+                    text = stringResource(R.string.about_description),
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+        }
+        return
+    }
+
+    Card(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (appIcon != null) {
+                Image(
+                    bitmap = appIcon,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(72.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Outlined.RocketLaunch,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(72.dp)
+                        .clip(RoundedCornerShape(16.dp)),
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            Text(
+                text = stringResource(R.string.app_name),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center
+            )
+
+            Text(
+                text = stringResource(R.string.about_version_license_format, versionName, versionCode),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center
+            )
+
+            Text(
+                text = stringResource(R.string.about_description),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 4.dp)
+            )
         }
     }
 }

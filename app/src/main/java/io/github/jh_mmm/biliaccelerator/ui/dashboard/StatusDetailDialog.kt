@@ -10,10 +10,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -53,15 +53,22 @@ import io.github.jh_mmm.biliaccelerator.provider.XposedServiceProvider
 import io.github.jh_mmm.biliaccelerator.ui.MainActivity
 import io.github.jh_mmm.biliaccelerator.ui.MainActivity.ActivationState
 import io.github.jh_mmm.biliaccelerator.ui.theme.LocalUiStyle
+import io.github.jh_mmm.biliaccelerator.ui.theme.UiStyle
 import io.github.jh_mmm.biliaccelerator.ui.theme.acceleratorSemanticColors
-import io.github.jh_mmm.biliaccelerator.ui.theme.dialogCornerRadius
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.extra.WindowDialog
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import top.yukonga.miuix.kmp.basic.Button as MiuixButton
+import top.yukonga.miuix.kmp.basic.ButtonDefaults as MiuixButtonDefaults
+import top.yukonga.miuix.kmp.basic.HorizontalDivider as MiuixHorizontalDivider
+import top.yukonga.miuix.kmp.basic.Text as MiuixText
+import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
 
 private fun restartApplicationProcess(context: Context) {
     val launchComponent = context.packageManager
@@ -86,6 +93,7 @@ fun StatusDetailDialog(
 ) {
     val context = LocalContext.current
     val semanticColors = acceleratorSemanticColors()
+    val uiStyle = LocalUiStyle.current
     val scope = rememberCoroutineScope()
     var copiedReport by remember { mutableStateOf(false) }
     var copyResetJob by remember { mutableStateOf<Job?>(null) }
@@ -128,6 +136,227 @@ fun StatusDetailDialog(
     }
     val needsRestartAction = state == ActivationState.INACTIVE && !isServiceBound
 
+    val clientPkg = snapshot.clientPackage
+    val versionFallback = stringResource(R.string.diag_version_ready)
+    val defaultClientName = stringResource(R.string.diag_default_client_name)
+    val statusDescription = when (state) {
+        ActivationState.ACTIVE_EFFECTIVE -> stringResource(
+            R.string.diag_desc_effective_format,
+            snapshot.totalRewrites
+        )
+        ActivationState.ACTIVE_HEARTBEAT -> {
+            val clientName = if (!clientPkg.isNullOrEmpty()) {
+                "$clientPkg (v${snapshot.clientVersion ?: versionFallback})"
+            } else if (snapshot.hasTargetScope) {
+                snapshot.frameworkScope
+                    .filter { BiliAcceleratorCore.isTargetPackage(it) }
+                    .joinToString(", ")
+            } else {
+                defaultClientName
+            }
+            stringResource(R.string.diag_desc_heartbeat_format, clientName)
+        }
+        ActivationState.INACTIVE -> {
+            if (isServiceBound && snapshot.hasQueriedScope && !snapshot.hasTargetScope) {
+                val scopeListDesc = if (snapshot.frameworkScope.isEmpty()) {
+                    stringResource(R.string.diag_scope_empty_hint)
+                } else {
+                    stringResource(
+                        R.string.diag_scope_checked_hint_format,
+                        snapshot.frameworkScope.joinToString(", ")
+                    )
+                }
+                stringResource(R.string.diag_inactive_no_scope_guide_format, scopeListDesc)
+            } else {
+                stringResource(R.string.diag_inactive_not_bound_guide)
+            }
+        }
+    }
+
+    val frameworkDesc = when {
+        isSelfInjected -> stringResource(R.string.diag_fw_self_injected)
+        isServiceBound -> stringResource(R.string.diag_fw_service_bound)
+        hasRecentHeartbeat && !clientPkg.isNullOrEmpty() -> stringResource(
+            R.string.diag_fw_heartbeat_format,
+            clientPkg
+        )
+        snapshot.lastHeartbeatTimestamp > 0L -> stringResource(
+            R.string.diag_fw_offline_format,
+            lastHbDesc
+        )
+        else -> stringResource(R.string.diag_fw_disconnected)
+    }
+    val scopeDesc = if (snapshot.hasQueriedScope) {
+        if (snapshot.frameworkScope.isEmpty()) {
+            stringResource(R.string.diag_scope_none)
+        } else {
+            snapshot.frameworkScope.joinToString(", ")
+        }
+    } else {
+        stringResource(R.string.diag_scope_pending)
+    }
+    val serviceBoundText = if (isServiceBound) {
+        stringResource(R.string.diag_service_bound)
+    } else {
+        stringResource(R.string.diag_service_unbound)
+    }
+    val frameworkSummary = stringResource(
+        R.string.diag_framework_summary_format,
+        frameworkDesc,
+        serviceBoundText,
+        scopeDesc,
+        lastHbDesc
+    )
+
+    val triggerCopy: () -> Unit = {
+        onExportDiagnostic()
+        copyResetJob?.cancel()
+        copiedReport = true
+        copyResetJob = scope.launch {
+            delay(2000L)
+            copiedReport = false
+        }
+    }
+
+    if (uiStyle == UiStyle.MIUIX) {
+        WindowDialog(
+            show = true,
+            title = stringResource(R.string.title_status_detail),
+            onDismissRequest = onDismiss
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 380.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = statusIcon,
+                            contentDescription = null,
+                            tint = statusColor,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        MiuixText(
+                            text = when (state) {
+                                ActivationState.ACTIVE_EFFECTIVE -> stringResource(R.string.diag_status_effective)
+                                ActivationState.ACTIVE_HEARTBEAT -> stringResource(R.string.diag_status_heartbeat)
+                                ActivationState.INACTIVE -> stringResource(R.string.diag_status_inactive)
+                            },
+                            style = MiuixTheme.textStyles.body2,
+                            fontWeight = FontWeight.SemiBold,
+                            color = statusColor
+                        )
+                    }
+
+                    Spacer(Modifier.height(6.dp))
+                    MiuixText(
+                        text = statusDescription,
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+
+                    Spacer(Modifier.height(12.dp))
+                    MiuixHorizontalDivider()
+                    Spacer(Modifier.height(12.dp))
+
+                    MiuixText(
+                        text = stringResource(R.string.diag_section_framework),
+                        style = MiuixTheme.textStyles.body2,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MiuixTheme.colorScheme.onBackground
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    MiuixText(
+                        text = frameworkSummary,
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+
+                    Spacer(Modifier.height(12.dp))
+                    MiuixHorizontalDivider()
+                    Spacer(Modifier.height(12.dp))
+
+                    MiuixText(
+                        text = stringResource(R.string.diag_section_hook),
+                        style = MiuixTheme.textStyles.body2,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MiuixTheme.colorScheme.onBackground
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    MiuixText(
+                        text = hookReport,
+                        style = MiuixTheme.textStyles.footnote1.copy(
+                            fontFamily = FontFamily.Monospace
+                        ),
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                }
+
+                Spacer(Modifier.height(16.dp))
+
+                MiuixButton(
+                    onClick = triggerCopy,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics {
+                            liveRegion = LiveRegionMode.Polite
+                        }
+                ) {
+                    Icon(
+                        imageVector = if (copiedReport) Icons.Rounded.Check else Icons.Outlined.ContentCopy,
+                        contentDescription = null,
+                        tint = MiuixTheme.colorScheme.onSecondaryVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    MiuixText(
+                        text = if (copiedReport) {
+                            stringResource(R.string.btn_copy_diag_done)
+                        } else {
+                            stringResource(R.string.btn_export_diag)
+                        },
+                        style = MiuixTheme.textStyles.button,
+                        color = MiuixTheme.colorScheme.onSecondaryVariant
+                    )
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                if (needsRestartAction) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        MiuixTextButton(
+                            text = stringResource(R.string.dialog_close),
+                            onClick = onDismiss,
+                            modifier = Modifier.weight(1f)
+                        )
+                        MiuixTextButton(
+                            text = stringResource(R.string.btn_restart_app_connect),
+                            onClick = { restartApplicationProcess(context) },
+                            colors = MiuixButtonDefaults.textButtonColorsPrimary(),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                } else {
+                    MiuixTextButton(
+                        text = stringResource(R.string.dialog_ok),
+                        onClick = onDismiss,
+                        colors = MiuixButtonDefaults.textButtonColorsPrimary(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+        return
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -143,7 +372,6 @@ fun StatusDetailDialog(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
             ) {
-                // Section 1: Activation status (distinct icon + text + color, never color alone)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -167,42 +395,6 @@ fun StatusDetailDialog(
                 }
 
                 Spacer(Modifier.height(6.dp))
-                val clientPkg = snapshot.clientPackage
-                val versionFallback = stringResource(R.string.diag_version_ready)
-                val defaultClientName = stringResource(R.string.diag_default_client_name)
-                val statusDescription = when (state) {
-                    ActivationState.ACTIVE_EFFECTIVE -> stringResource(
-                        R.string.diag_desc_effective_format,
-                        snapshot.totalRewrites
-                    )
-                    ActivationState.ACTIVE_HEARTBEAT -> {
-                        val clientName = if (!clientPkg.isNullOrEmpty()) {
-                            "$clientPkg (v${snapshot.clientVersion ?: versionFallback})"
-                        } else if (snapshot.hasTargetScope) {
-                            snapshot.frameworkScope
-                                .filter { BiliAcceleratorCore.isTargetPackage(it) }
-                                .joinToString(", ")
-                        } else {
-                            defaultClientName
-                        }
-                        stringResource(R.string.diag_desc_heartbeat_format, clientName)
-                    }
-                    ActivationState.INACTIVE -> {
-                        if (isServiceBound && snapshot.hasQueriedScope && !snapshot.hasTargetScope) {
-                            val scopeListDesc = if (snapshot.frameworkScope.isEmpty()) {
-                                stringResource(R.string.diag_scope_empty_hint)
-                            } else {
-                                stringResource(
-                                    R.string.diag_scope_checked_hint_format,
-                                    snapshot.frameworkScope.joinToString(", ")
-                                )
-                            }
-                            stringResource(R.string.diag_inactive_no_scope_guide_format, scopeListDesc)
-                        } else {
-                            stringResource(R.string.diag_inactive_not_bound_guide)
-                        }
-                    }
-                }
                 Text(
                     text = statusDescription,
                     style = MaterialTheme.typography.bodyMedium,
@@ -213,7 +405,6 @@ fun StatusDetailDialog(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 Spacer(Modifier.height(12.dp))
 
-                // Section 2: Framework & Runtime
                 Text(
                     text = stringResource(R.string.diag_section_framework),
                     style = MaterialTheme.typography.labelLarge,
@@ -221,41 +412,8 @@ fun StatusDetailDialog(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(Modifier.height(4.dp))
-                val frameworkDesc = when {
-                    isSelfInjected -> stringResource(R.string.diag_fw_self_injected)
-                    isServiceBound -> stringResource(R.string.diag_fw_service_bound)
-                    hasRecentHeartbeat && !clientPkg.isNullOrEmpty() -> stringResource(
-                        R.string.diag_fw_heartbeat_format,
-                        clientPkg
-                    )
-                    snapshot.lastHeartbeatTimestamp > 0L -> stringResource(
-                        R.string.diag_fw_offline_format,
-                        lastHbDesc
-                    )
-                    else -> stringResource(R.string.diag_fw_disconnected)
-                }
-                val scopeDesc = if (snapshot.hasQueriedScope) {
-                    if (snapshot.frameworkScope.isEmpty()) {
-                        stringResource(R.string.diag_scope_none)
-                    } else {
-                        snapshot.frameworkScope.joinToString(", ")
-                    }
-                } else {
-                    stringResource(R.string.diag_scope_pending)
-                }
-                val serviceBoundText = if (isServiceBound) {
-                    stringResource(R.string.diag_service_bound)
-                } else {
-                    stringResource(R.string.diag_service_unbound)
-                }
                 Text(
-                    text = stringResource(
-                        R.string.diag_framework_summary_format,
-                        frameworkDesc,
-                        serviceBoundText,
-                        scopeDesc,
-                        lastHbDesc
-                    ),
+                    text = frameworkSummary,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -264,7 +422,6 @@ fun StatusDetailDialog(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 Spacer(Modifier.height(12.dp))
 
-                // Section 3: Hook Status Report
                 Text(
                     text = stringResource(R.string.diag_section_hook),
                     style = MaterialTheme.typography.labelLarge,
@@ -282,17 +439,8 @@ fun StatusDetailDialog(
 
                 Spacer(Modifier.height(14.dp))
 
-                // Direct diagnostic copy button with icon+text confirmation state (never disabled)
                 OutlinedButton(
-                    onClick = {
-                        onExportDiagnostic()
-                        copyResetJob?.cancel()
-                        copiedReport = true
-                        copyResetJob = scope.launch {
-                            delay(2000L)
-                            copiedReport = false
-                        }
-                    },
+                    onClick = triggerCopy,
                     modifier = Modifier
                         .fillMaxWidth()
                         .semantics {
@@ -339,6 +487,6 @@ fun StatusDetailDialog(
         } else {
             null
         },
-        shape = RoundedCornerShape(LocalUiStyle.current.dialogCornerRadius())
+        shape = MaterialTheme.shapes.extraLarge
     )
 }
