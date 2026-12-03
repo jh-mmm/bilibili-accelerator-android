@@ -171,6 +171,8 @@ jobs:
       - name: Extract Tag Release Notes
         run: |
           TAG_NAME="${GITHUB_REF#refs/tags/}"
+          # actions/checkout@v4 overwrites annotated tags with a lightweight ref to GITHUB_SHA
+          git fetch --force origin "refs/tags/${TAG_NAME}:refs/tags/${TAG_NAME}"
           git tag -l --format='%(contents)' "$TAG_NAME" > release_notes.md
           cat release_notes.md
 
