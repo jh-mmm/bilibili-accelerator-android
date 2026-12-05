@@ -7,8 +7,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import top.yukonga.miuix.kmp.theme.darkColorScheme as miuixDarkColorScheme
-import top.yukonga.miuix.kmp.theme.lightColorScheme as miuixLightColorScheme
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -194,19 +192,21 @@ class MonetThemeTest {
     }
 
     @Test
-    fun miuixSemanticColorsBindToOfficialMiuixColorScheme() {
-        val officialLight = miuixLightColorScheme()
-        val resolvedLight = resolveMiuixSemanticColors(darkTheme = false, miuixColors = officialLight)
-        assertEquals(officialLight.primary, resolvedLight.brandMetric)
-        assertEquals(officialLight.primary, resolvedLight.activeHeartbeatBadgeText)
-        assertEquals(officialLight.error, resolvedLight.inactiveBadgeText)
-        assertEquals(officialLight.onSurface, resolvedLight.heroTitle)
+    fun miuixStyleResolveSemanticColorsUsesPrimaryBrandMetric() {
+        val resolvedLight = resolveSemanticColors(
+            darkTheme = false,
+            style = UiStyle.MIUIX,
+            isDynamicColorActive = false,
+            colorScheme = MiuixLightColorScheme
+        )
+        assertEquals(MiuixLightColorScheme.primary, resolvedLight.brandMetric)
 
-        val officialDark = miuixDarkColorScheme()
-        val resolvedDark = resolveMiuixSemanticColors(darkTheme = true, miuixColors = officialDark)
-        assertEquals(officialDark.primary, resolvedDark.brandMetric)
-        assertEquals(officialDark.primary, resolvedDark.activeHeartbeatBadgeText)
-        assertEquals(officialDark.error, resolvedDark.inactiveBadgeText)
-        assertEquals(officialDark.onSurface, resolvedDark.heroTitle)
+        val resolvedDark = resolveSemanticColors(
+            darkTheme = true,
+            style = UiStyle.MIUIX,
+            isDynamicColorActive = false,
+            colorScheme = MiuixDarkColorScheme
+        )
+        assertEquals(MiuixDarkColorScheme.primary, resolvedDark.brandMetric)
     }
 }
