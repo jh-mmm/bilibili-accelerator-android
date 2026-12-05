@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Process
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -37,13 +39,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.jh_mmm.biliaccelerator.R
 import io.github.jh_mmm.biliaccelerator.core.BiliAcceleratorCore
@@ -60,7 +65,14 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.extra.WindowDialog
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.basic.Check
+import top.yukonga.miuix.kmp.icon.extended.Copy
+import top.yukonga.miuix.kmp.icon.extended.Ok
+import top.yukonga.miuix.kmp.icon.extended.Report
+import top.yukonga.miuix.kmp.icon.extended.Timer
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.miuixShape
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -233,6 +245,11 @@ fun StatusDetailDialog(
     }
 
     if (uiStyle == UiStyle.MIUIX) {
+        val miuixStatusIcon = when (state) {
+            ActivationState.ACTIVE_EFFECTIVE -> MiuixIcons.Heavy.Ok
+            ActivationState.ACTIVE_HEARTBEAT -> MiuixIcons.Regular.Timer
+            ActivationState.INACTIVE -> MiuixIcons.Regular.Report
+        }
         WindowDialog(
             show = show,
             title = stringResource(R.string.title_status_detail),
@@ -250,7 +267,7 @@ fun StatusDetailDialog(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         MiuixIcon(
-                            imageVector = statusIcon,
+                            imageVector = miuixStatusIcon,
                             contentDescription = null,
                             tint = statusColor,
                             modifier = Modifier.size(18.dp)
@@ -282,7 +299,7 @@ fun StatusDetailDialog(
                         text = stringResource(R.string.diag_section_framework),
                         style = MiuixTheme.textStyles.body2,
                         fontWeight = FontWeight.SemiBold,
-                        color = MiuixTheme.colorScheme.onBackground
+                        color = MiuixTheme.colorScheme.onSurface
                     )
                     Spacer(Modifier.height(4.dp))
                     MiuixText(
@@ -299,7 +316,7 @@ fun StatusDetailDialog(
                         text = stringResource(R.string.diag_section_hook),
                         style = MiuixTheme.textStyles.body2,
                         fontWeight = FontWeight.SemiBold,
-                        color = MiuixTheme.colorScheme.onBackground
+                        color = MiuixTheme.colorScheme.onSurface
                     )
                     Spacer(Modifier.height(4.dp))
                     MiuixText(
@@ -309,37 +326,44 @@ fun StatusDetailDialog(
                         ),
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                     )
+
+                    if (needsRestartAction) {
+                        Spacer(Modifier.height(12.dp))
+                        MiuixHorizontalDivider()
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(miuixShape(10.dp))
+                                .clickable(role = Role.Button, onClick = triggerCopy)
+                                .padding(horizontal = 4.dp, vertical = 8.dp)
+                                .semantics {
+                                    liveRegion = LiveRegionMode.Polite
+                                },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            MiuixIcon(
+                                imageVector = if (copiedReport) MiuixIcons.Basic.Check else MiuixIcons.Regular.Copy,
+                                contentDescription = null,
+                                tint = MiuixTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            MiuixText(
+                                text = if (copiedReport) {
+                                    stringResource(R.string.btn_copy_diag_done)
+                                } else {
+                                    stringResource(R.string.btn_export_diag)
+                                },
+                                style = MiuixTheme.textStyles.body2,
+                                fontWeight = FontWeight.Medium,
+                                color = MiuixTheme.colorScheme.primary
+                            )
+                        }
+                    }
                 }
 
                 Spacer(Modifier.height(16.dp))
-
-                MiuixButton(
-                    onClick = triggerCopy,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .semantics {
-                            liveRegion = LiveRegionMode.Polite
-                        }
-                ) {
-                    MiuixIcon(
-                        imageVector = if (copiedReport) Icons.Rounded.Check else Icons.Outlined.ContentCopy,
-                        contentDescription = null,
-                        tint = MiuixTheme.colorScheme.onSecondaryVariant,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    MiuixText(
-                        text = if (copiedReport) {
-                            stringResource(R.string.btn_copy_diag_done)
-                        } else {
-                            stringResource(R.string.btn_export_diag)
-                        },
-                        style = MiuixTheme.textStyles.button,
-                        color = MiuixTheme.colorScheme.onSecondaryVariant
-                    )
-                }
-
-                Spacer(Modifier.height(12.dp))
 
                 if (needsRestartAction) {
                     Row(
@@ -359,12 +383,44 @@ fun StatusDetailDialog(
                         )
                     }
                 } else {
-                    MiuixTextButton(
-                        text = stringResource(R.string.dialog_ok),
-                        onClick = onDismiss,
-                        colors = MiuixButtonDefaults.textButtonColorsPrimary(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        MiuixButton(
+                            onClick = triggerCopy,
+                            modifier = Modifier
+                                .weight(1f)
+                                .semantics {
+                                    liveRegion = LiveRegionMode.Polite
+                                }
+                        ) {
+                            MiuixIcon(
+                                imageVector = if (copiedReport) MiuixIcons.Basic.Check else MiuixIcons.Regular.Copy,
+                                contentDescription = null,
+                                tint = MiuixTheme.colorScheme.onSecondaryVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            MiuixText(
+                                text = if (copiedReport) {
+                                    stringResource(R.string.btn_copy_diag_done)
+                                } else {
+                                    stringResource(R.string.btn_export_diag)
+                                },
+                                style = MiuixTheme.textStyles.button,
+                                color = MiuixTheme.colorScheme.onSecondaryVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        MiuixTextButton(
+                            text = stringResource(R.string.dialog_ok),
+                            onClick = onDismiss,
+                            colors = MiuixButtonDefaults.textButtonColorsPrimary(),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
         }

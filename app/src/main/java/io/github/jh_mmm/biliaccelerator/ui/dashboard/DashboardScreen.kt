@@ -90,6 +90,12 @@ import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.basic.ArrowRight
+import top.yukonga.miuix.kmp.icon.basic.Check
+import top.yukonga.miuix.kmp.icon.extended.Copy
+import top.yukonga.miuix.kmp.icon.extended.Ok
+import top.yukonga.miuix.kmp.icon.extended.Refresh
+import top.yukonga.miuix.kmp.icon.extended.Report
+import top.yukonga.miuix.kmp.icon.extended.Timer
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.miuixShape
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
@@ -215,7 +221,7 @@ fun DashboardScreen(
             ) {
                 if (uiStyle == UiStyle.MIUIX) {
                     MiuixIcon(
-                        imageVector = Icons.Outlined.Refresh,
+                        imageVector = MiuixIcons.Regular.Refresh,
                         contentDescription = stringResource(R.string.action_refresh),
                         tint = MiuixTheme.colorScheme.onSurface,
                         modifier = Modifier.graphicsLayer {
@@ -235,7 +241,8 @@ fun DashboardScreen(
             }
         }
     ) { pagePadding, pageScroll ->
-        val dashboardList: @Composable (Modifier) -> Unit = { listModifier ->
+        val isMiuix = uiStyle == UiStyle.MIUIX
+        val dashboardList: @Composable (Modifier, Dp) -> Unit = { listModifier, topContentPadding ->
             LazyColumn(
                 state = listState,
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -243,7 +250,7 @@ fun DashboardScreen(
                     .fillMaxSize()
                     .acceleratorOverScrollVertical()
                     .then(
-                        if (uiStyle != UiStyle.MIUIX) {
+                        if (!isMiuix) {
                             Modifier.nestedScroll(pageScroll.nestedScrollConnection)
                         } else {
                             Modifier
@@ -257,12 +264,12 @@ fun DashboardScreen(
                         }
                     ),
                 contentPadding = PaddingValues(
-                    start = if (uiStyle == UiStyle.MIUIX) 12.dp else 14.dp,
-                    end = if (uiStyle == UiStyle.MIUIX) 12.dp else 14.dp,
-                    top = 10.dp,
+                    start = if (isMiuix) 12.dp else 14.dp,
+                    end = if (isMiuix) 12.dp else 14.dp,
+                    top = topContentPadding,
                     bottom = bottomContentPadding
                 ),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = if (isMiuix) Arrangement.Top else Arrangement.spacedBy(12.dp)
             ) {
                 // 1. Runtime Status Card
                 item(key = "runtime-status") {
@@ -270,7 +277,9 @@ fun DashboardScreen(
                         state = state,
                         snapshot = snapshot,
                         onClick = { showStatusDialog = true },
-                        modifier = Modifier.widthIn(max = MaxDashboardContentWidth)
+                        modifier = Modifier
+                            .widthIn(max = MaxDashboardContentWidth)
+                            .then(if (isMiuix) Modifier.padding(bottom = 12.dp) else Modifier)
                     )
                 }
 
@@ -278,7 +287,9 @@ fun DashboardScreen(
                 item(key = "stats-grid") {
                     RuntimeStatsGrid(
                         snapshot = snapshot,
-                        modifier = Modifier.widthIn(max = MaxDashboardContentWidth)
+                        modifier = Modifier
+                            .widthIn(max = MaxDashboardContentWidth)
+                            .then(if (isMiuix) Modifier.padding(bottom = 12.dp) else Modifier)
                     )
                 }
 
@@ -289,7 +300,9 @@ fun DashboardScreen(
                         config = config,
                         uposEntries = uposEntries,
                         uposValues = uposValues,
-                        modifier = Modifier.widthIn(max = MaxDashboardContentWidth)
+                        modifier = Modifier
+                            .widthIn(max = MaxDashboardContentWidth)
+                            .then(if (isMiuix) Modifier.padding(bottom = 12.dp) else Modifier)
                     )
                 }
 
@@ -317,26 +330,27 @@ fun DashboardScreen(
                         RewriteLogCard(
                             log = logItem,
                             onClick = { onLogClick(logItem) },
-                            modifier = Modifier.widthIn(max = MaxDashboardContentWidth)
+                            modifier = Modifier
+                                .widthIn(max = MaxDashboardContentWidth)
+                                .then(if (isMiuix) Modifier.padding(bottom = 12.dp) else Modifier)
                         )
                     }
                 }
             }
         }
 
-        if (uiStyle == UiStyle.MIUIX) {
+        if (isMiuix) {
             val pullToRefreshState = rememberPullToRefreshState()
             PullToRefresh(
                 isRefreshing = isRefreshing,
                 onRefresh = { triggerRefresh(fromButton = false) },
                 pullToRefreshState = pullToRefreshState,
+                contentPadding = pagePadding,
                 topAppBarScrollBehavior = pageScroll.miuixScrollBehavior,
                 refreshTexts = ptrTexts,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(pagePadding)
+                modifier = Modifier.fillMaxSize()
             ) {
-                dashboardList(Modifier)
+                dashboardList(Modifier, pagePadding.calculateTopPadding() + 8.dp)
             }
         } else {
             PullToRefreshBox(
@@ -346,7 +360,7 @@ fun DashboardScreen(
                     .fillMaxSize()
                     .padding(pagePadding)
             ) {
-                dashboardList(Modifier)
+                dashboardList(Modifier, 10.dp)
             }
         }
     }
@@ -407,9 +421,9 @@ private fun RuntimeStatusCard(
 
     if (uiStyle == UiStyle.MIUIX) {
         val statusIcon = when (state) {
-            ActivationState.ACTIVE_EFFECTIVE -> Icons.Rounded.CheckCircleOutline
-            ActivationState.ACTIVE_HEARTBEAT -> Icons.Outlined.Check
-            ActivationState.INACTIVE -> Icons.Default.Warning
+            ActivationState.ACTIVE_EFFECTIVE -> MiuixIcons.Heavy.Ok
+            ActivationState.ACTIVE_HEARTBEAT -> MiuixIcons.Regular.Timer
+            ActivationState.INACTIVE -> MiuixIcons.Regular.Report
         }
         val statusBadgeText = when (state) {
             ActivationState.ACTIVE_EFFECTIVE -> stringResource(R.string.status_badge_in_effect)
@@ -417,6 +431,7 @@ private fun RuntimeStatusCard(
             ActivationState.INACTIVE -> stringResource(R.string.status_badge_inactive)
         }
         val iconContainerShape = miuixShape(12.dp)
+        val badgeShape = miuixShape(8.dp)
 
         MiuixCard(
             onClick = onClick,
@@ -425,7 +440,6 @@ private fun RuntimeStatusCard(
                 .semantics {
                     onClick(label = clickLabel, action = null)
                 },
-            cornerRadius = 16.dp,
             insideMargin = PaddingValues(16.dp),
             pressFeedbackType = if (reducedMotion) PressFeedbackType.None else PressFeedbackType.Sink
         ) {
@@ -470,7 +484,7 @@ private fun RuntimeStatusCard(
 
                         Box(
                             modifier = Modifier
-                                .clip(CircleShape)
+                                .clip(badgeShape)
                                 .background(badgeBgColor)
                                 .padding(horizontal = 9.dp, vertical = 3.dp)
                         ) {
@@ -531,7 +545,7 @@ private fun RuntimeStatusCard(
                         imageVector = MiuixIcons.Basic.ArrowRight,
                         contentDescription = null,
                         tint = badgeTextColor,
-                        modifier = Modifier.size(width = 8.dp, height = 13.dp)
+                        modifier = Modifier.size(width = 10.dp, height = 16.dp)
                     )
                 }
             }
@@ -790,7 +804,11 @@ private fun RuntimeDetailsCard(
 
     val detailsContent: @Composable () -> Unit = {
         Column(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = if (uiStyle == UiStyle.MIUIX) {
+                Modifier.fillMaxWidth()
+            } else {
+                Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
+            },
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
@@ -906,7 +924,7 @@ private fun RuntimeDetailsCard(
     if (uiStyle == UiStyle.MIUIX) {
         MiuixCard(
             modifier = modifier.fillMaxWidth(),
-            cornerRadius = 16.dp
+            insideMargin = PaddingValues(16.dp)
         ) {
             detailsContent()
         }
@@ -1003,7 +1021,7 @@ private fun SectionHeader(
                 start = if (isMiuix) 16.dp else 4.dp,
                 end = if (isMiuix) 16.dp else 4.dp,
                 top = if (isMiuix) 8.dp else 2.dp,
-                bottom = 2.dp
+                bottom = if (isMiuix) 8.dp else 2.dp
             ),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -1048,7 +1066,13 @@ private fun EmptyLogsCard(modifier: Modifier = Modifier) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 32.dp, horizontal = 20.dp),
+                .then(
+                    if (isMiuix) {
+                        Modifier
+                    } else {
+                        Modifier.padding(vertical = 32.dp, horizontal = 20.dp)
+                    }
+                ),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -1087,7 +1111,7 @@ private fun EmptyLogsCard(modifier: Modifier = Modifier) {
     if (isMiuix) {
         MiuixCard(
             modifier = modifier.fillMaxWidth(),
-            cornerRadius = 16.dp
+            insideMargin = PaddingValues(horizontal = 20.dp, vertical = 32.dp)
         ) {
             emptyContent()
         }
@@ -1142,7 +1166,7 @@ private fun RewriteLogCard(
         Unit
     }
     if (isMiuix) {
-        val tagShape = miuixShape(6.dp)
+        val tagShape = miuixShape(8.dp)
         MiuixCard(
             onClick = handleCardClick,
             modifier = modifier
@@ -1150,8 +1174,7 @@ private fun RewriteLogCard(
                 .semantics {
                     onClick(label = copyClickLabel, action = null)
                 },
-            cornerRadius = 16.dp,
-            insideMargin = PaddingValues(14.dp),
+            insideMargin = PaddingValues(16.dp),
             pressFeedbackType = if (reducedMotion) PressFeedbackType.None else PressFeedbackType.Sink
         ) {
             Column(
@@ -1196,7 +1219,7 @@ private fun RewriteLogCard(
                             }
                         ) {
                             MiuixIcon(
-                                imageVector = if (copied) Icons.Rounded.Check else Icons.Outlined.ContentCopy,
+                                imageVector = if (copied) MiuixIcons.Basic.Check else MiuixIcons.Regular.Copy,
                                 contentDescription = null,
                                 tint = if (copied) semanticColors.upos else MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 modifier = Modifier.size(14.dp)

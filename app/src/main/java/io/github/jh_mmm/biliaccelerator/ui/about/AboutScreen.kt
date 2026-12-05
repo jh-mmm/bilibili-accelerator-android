@@ -53,6 +53,8 @@ import io.github.jh_mmm.biliaccelerator.ui.components.PreferenceGroupTitle
 import io.github.jh_mmm.biliaccelerator.ui.components.acceleratorOverScrollVertical
 import io.github.jh_mmm.biliaccelerator.ui.theme.LocalUiStyle
 import io.github.jh_mmm.biliaccelerator.ui.theme.UiStyle
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.GridView
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.miuixShape
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
@@ -90,12 +92,13 @@ fun AboutScreen(
     }
 
     AcceleratorPage(title = stringResource(R.string.title_about)) { pagePadding, pageScroll ->
+        val isMiuix = uiStyle == UiStyle.MIUIX
         LazyColumn(
             state = listState,
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(pagePadding)
+                .then(if (isMiuix) Modifier else Modifier.padding(pagePadding))
                 .acceleratorOverScrollVertical()
                 .nestedScroll(pageScroll.nestedScrollConnection)
                 .then(
@@ -106,12 +109,12 @@ fun AboutScreen(
                     }
                 ),
             contentPadding = PaddingValues(
-                start = if (uiStyle == UiStyle.MIUIX) 12.dp else 14.dp,
-                end = if (uiStyle == UiStyle.MIUIX) 12.dp else 14.dp,
-                top = 8.dp,
+                start = if (isMiuix) 0.dp else 14.dp,
+                end = if (isMiuix) 0.dp else 14.dp,
+                top = if (isMiuix) pagePadding.calculateTopPadding() + 8.dp else 8.dp,
                 bottom = bottomContentPadding
             ),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = if (isMiuix) Arrangement.Top else Arrangement.spacedBy(12.dp)
         ) {
             // Header Card: App Info
             item(key = "app-header") {
@@ -122,6 +125,7 @@ fun AboutScreen(
                     modifier = Modifier
                         .widthIn(max = MaxAboutContentWidth)
                         .fillMaxWidth()
+                        .then(if (isMiuix) Modifier.padding(bottom = 12.dp) else Modifier)
                 )
             }
 
@@ -134,7 +138,9 @@ fun AboutScreen(
             }
             item(key = "card-links") {
                 PreferenceGroupCard(
-                    modifier = Modifier.widthIn(max = MaxAboutContentWidth)
+                    modifier = Modifier
+                        .widthIn(max = MaxAboutContentWidth)
+                        .then(if (isMiuix) Modifier.padding(bottom = 12.dp) else Modifier)
                 ) {
                     PreferenceActionItem(
                         title = stringResource(R.string.about_link_repo_title),
@@ -205,8 +211,7 @@ private fun AboutHeaderCard(
     if (LocalUiStyle.current == UiStyle.MIUIX) {
         val iconShape = miuixShape(18.dp)
         MiuixCard(
-            modifier = modifier,
-            cornerRadius = 16.dp,
+            modifier = modifier.padding(horizontal = 12.dp),
             insideMargin = PaddingValues(20.dp)
         ) {
             Column(
@@ -224,7 +229,7 @@ private fun AboutHeaderCard(
                     )
                 } else {
                     MiuixIcon(
-                        imageVector = Icons.Outlined.RocketLaunch,
+                        imageVector = MiuixIcons.Regular.GridView,
                         contentDescription = null,
                         modifier = Modifier
                             .size(72.dp)

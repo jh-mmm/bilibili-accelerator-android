@@ -131,6 +131,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
 
     implementation("top.yukonga.miuix.kmp:miuix:0.8.8")
+    implementation("top.yukonga.miuix.kmp:miuix-icons:0.8.8")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("io.github.libxposed:api:101.0.0") {

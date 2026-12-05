@@ -59,7 +59,6 @@ import top.yukonga.miuix.kmp.extra.WindowSpinner
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
-import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
 import top.yukonga.miuix.kmp.basic.Slider as MiuixOfficialSlider
 import top.yukonga.miuix.kmp.basic.SliderDefaults as MiuixSliderDefaults
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
@@ -72,7 +71,6 @@ fun PreferenceGroupTitle(
     if (LocalUiStyle.current == UiStyle.MIUIX) {
         SmallTitle(
             text = title,
-            insideMargin = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
             modifier = modifier
                 .fillMaxWidth()
                 .semantics { heading() }
@@ -99,8 +97,9 @@ fun PreferenceGroupCard(
 ) {
     if (LocalUiStyle.current == UiStyle.MIUIX) {
         MiuixCard(
-            modifier = modifier.fillMaxWidth(),
-            cornerRadius = 16.dp,
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp),
             content = content
         )
         return
@@ -115,37 +114,6 @@ fun PreferenceGroupCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         content = content
     )
-}
-
-@Composable
-private fun MiuixPreferenceStartIcon(
-    icon: ImageVector?,
-    reserveIconSpace: Boolean,
-    enabled: Boolean,
-    tintColor: Color? = null
-): (@Composable () -> Unit)? = when {
-    icon != null -> {
-        {
-            val resolvedTint = when {
-                tintColor != null && enabled -> tintColor
-                tintColor != null -> tintColor.copy(alpha = 0.38f)
-                enabled -> MiuixTheme.colorScheme.onSurfaceSecondary
-                else -> MiuixTheme.colorScheme.disabledOnSecondaryVariant
-            }
-            MiuixIcon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = resolvedTint,
-                modifier = Modifier
-                    .padding(end = 8.dp)
-                    .size(22.dp)
-            )
-        }
-    }
-    reserveIconSpace -> {
-        { Spacer(Modifier.width(30.dp)) }
-    }
-    else -> null
 }
 
 @Composable
@@ -165,11 +133,6 @@ fun PreferenceSwitchItem(
             onCheckedChange = onCheckedChange,
             title = title,
             summary = summary,
-            startAction = MiuixPreferenceStartIcon(
-                icon = icon,
-                reserveIconSpace = reserveIconSpace,
-                enabled = enabled
-            ),
             enabled = enabled,
             modifier = modifier
         )
@@ -272,11 +235,6 @@ fun PreferenceInlineDropdownItem(
             selectedIndex = safeIndex,
             title = title,
             summary = summary,
-            startAction = MiuixPreferenceStartIcon(
-                icon = icon,
-                reserveIconSpace = reserveIconSpace,
-                enabled = enabled
-            ),
             maxHeight = maxPopupHeight,
             enabled = enabled,
             onSelectedIndexChange = onSelectedIndexChange,
@@ -332,11 +290,6 @@ fun PreferenceSpinnerItem(
             selectedIndex = safeIndex,
             title = title,
             summary = summary,
-            startAction = MiuixPreferenceStartIcon(
-                icon = icon,
-                reserveIconSpace = reserveIconSpace,
-                enabled = enabled
-            ),
             maxHeight = maxPopupHeight,
             enabled = enabled,
             onSelectedIndexChange = onSelectedIndexChange,
@@ -372,11 +325,6 @@ fun PreferenceDropdownItem(
         SuperArrow(
             title = title,
             summary = summary,
-            startAction = MiuixPreferenceStartIcon(
-                icon = icon,
-                reserveIconSpace = reserveIconSpace,
-                enabled = enabled
-            ),
             endActions = {
                 MiuixText(
                     text = selectedValue,
@@ -503,12 +451,6 @@ fun PreferenceActionItem(
                 BasicComponentDefaults.titleColor()
             },
             summary = summary,
-            startAction = MiuixPreferenceStartIcon(
-                icon = icon,
-                reserveIconSpace = reserveIconSpace,
-                enabled = enabled,
-                tintColor = tintColor
-            ),
             onClick = onClick,
             enabled = enabled,
             modifier = modifier
@@ -597,11 +539,6 @@ fun PreferenceSliderItem(
             modifier = modifier,
             title = title,
             summary = summary,
-            startAction = MiuixPreferenceStartIcon(
-                icon = icon,
-                reserveIconSpace = reserveIconSpace,
-                enabled = enabled
-            ),
             endActions = {
                 MiuixText(
                     text = valueLabel,

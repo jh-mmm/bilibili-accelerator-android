@@ -126,7 +126,7 @@ fun AcceleratorNavigationRail(
                 MiuixNavigationRailItem(
                     selected = selected,
                     onClick = { onNavigateToDestination(dest) },
-                    icon = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                    icon = if (selected) dest.miuixSelectedIcon else dest.miuixUnselectedIcon,
                     label = stringResource(dest.titleRes)
                 )
             }
@@ -187,14 +187,14 @@ private fun MiuixFloatingBottomBar(
         modifier = modifier,
         mode = FloatingNavigationBarDisplayMode.IconAndText,
         shadowElevation = FloatingNavigationBarDefaults.ShadowElevation,
-        showDivider = true
+        showDivider = false
     ) {
         destinations.forEach { dest ->
             val selected = dest == currentDestination
             FloatingNavigationBarItem(
                 selected = selected,
                 onClick = { onNavigateToDestination(dest) },
-                icon = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                icon = if (selected) dest.miuixSelectedIcon else dest.miuixUnselectedIcon,
                 label = stringResource(dest.titleRes)
             )
         }
@@ -218,7 +218,7 @@ private fun MiuixDockedBottomBar(
             MiuixNavigationBarItem(
                 selected = selected,
                 onClick = { onNavigateToDestination(dest) },
-                icon = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                icon = if (selected) dest.miuixSelectedIcon else dest.miuixUnselectedIcon,
                 label = stringResource(dest.titleRes)
             )
         }

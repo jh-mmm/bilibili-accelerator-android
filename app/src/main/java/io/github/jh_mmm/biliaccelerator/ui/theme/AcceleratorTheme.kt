@@ -43,6 +43,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
+import top.yukonga.miuix.kmp.theme.Colors as MiuixColors
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
 
@@ -382,17 +383,6 @@ private val AcceleratorTypography = Typography(
     )
 )
 
-// Shape scales mapped to MaterialTheme.shapes roles:
-// extraSmall = tags/badges, small = compact list/log cards, medium = stat/detail cards,
-// large = preference groups / hero cards (M3), extraLarge = hero cards & dialogs
-private val MiuixShapes = Shapes(
-    extraSmall = RoundedCornerShape(6.dp),
-    small = RoundedCornerShape(14.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(18.dp),
-    extraLarge = RoundedCornerShape(20.dp)
-)
-
 private val Material3Shapes = Shapes(
     extraSmall = RoundedCornerShape(6.dp),
     small = RoundedCornerShape(10.dp),
@@ -436,6 +426,32 @@ fun resolveUseFloatingBottomBar(
     BottomBarStyle.FLOATING -> true
     BottomBarStyle.DOCKED -> false
     BottomBarStyle.FOLLOW_STYLE -> style == UiStyle.MIUIX
+}
+
+internal fun resolveMiuixSemanticColors(
+    darkTheme: Boolean,
+    miuixColors: MiuixColors
+): AcceleratorSemanticColors {
+    val base = if (darkTheme) DarkSemanticColors else LightSemanticColors
+    val surfaceContainer = miuixColors.surfaceContainer
+    val errorAccent = miuixColors.error
+    val primaryAccent = miuixColors.primary
+    val tintAlpha = if (darkTheme) 0.22f else 0.12f
+    val containerAlpha = if (darkTheme) 0.16f else 0.08f
+    return base.copy(
+        brandMetric = primaryAccent,
+        activeHeartbeatContainer = primaryAccent.copy(alpha = containerAlpha).compositeOver(surfaceContainer),
+        activeHeartbeatBadgeBg = primaryAccent.copy(alpha = tintAlpha).compositeOver(surfaceContainer),
+        activeHeartbeatBadgeText = primaryAccent,
+        activeHeartbeatWatermark = primaryAccent,
+        inactiveContainer = errorAccent.copy(alpha = containerAlpha).compositeOver(surfaceContainer),
+        inactiveBadgeBg = errorAccent.copy(alpha = tintAlpha).compositeOver(surfaceContainer),
+        inactiveBadgeText = errorAccent,
+        inactiveWatermark = errorAccent,
+        heroTitle = miuixColors.onSurface,
+        heroSubtitle = miuixColors.onSurfaceSecondary,
+        heroMeta = miuixColors.onSurfaceVariantSummary
+    )
 }
 
 /**
@@ -562,6 +578,9 @@ fun AcceleratorTheme(
                 val controller = WindowCompat.getInsetsController(window, view)
                 controller.isAppearanceLightStatusBars = !darkTheme
                 controller.isAppearanceLightNavigationBars = !darkTheme
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    window.isNavigationBarContrastEnforced = false
+                }
             }
         }
     }
@@ -571,55 +590,61 @@ fun AcceleratorTheme(
         preferences.dynamicColor &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
-    val colors: ColorScheme = when {
-        isDynamicColorActive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-        isMaterialStyle -> {
-            if (darkTheme) Material3DarkColorScheme else Material3LightColorScheme
-        }
-        else -> {
-            if (darkTheme) MiuixDarkColorScheme else MiuixLightColorScheme
-        }
-    }
-
-    val semanticColors = remember(darkTheme, preferences.style, isDynamicColorActive, colors) {
-        resolveSemanticColors(
-            darkTheme = darkTheme,
-            style = preferences.style,
-            isDynamicColorActive = isDynamicColorActive,
-            colorScheme = colors
-        )
-    }
-
     CompositionLocalProvider(
         LocalResolvedDarkTheme provides darkTheme,
         LocalUiStyle provides preferences.style,
         LocalBottomBarStyle provides preferences.bottomBarStyle,
         LocalDynamicColorEnabled provides isDynamicColorActive,
-        LocalSemanticColors provides semanticColors,
         LocalReducedMotion provides reducedMotion,
         LocalTouchExplorationEnabled provides touchExplorationEnabled
     ) {
-        MaterialTheme(
-            colorScheme = colors,
-            shapes = if (isMaterialStyle) Material3Shapes else MiuixShapes,
-            typography = AcceleratorTypography
-        ) {
-            if (isMaterialStyle) {
-                content()
-            } else {
-                val colorSchemeMode = when (preferences.themeMode) {
-                    UiThemeMode.SYSTEM -> ColorSchemeMode.System
-                    UiThemeMode.LIGHT -> ColorSchemeMode.Light
-                    UiThemeMode.DARK -> ColorSchemeMode.Dark
+        if (isMaterialStyle) {
+            val colors: ColorScheme = when {
+                isDynamicColorActive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+                    if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
                 }
-                val themeController = remember(colorSchemeMode) {
-                    ThemeController(colorSchemeMode = colorSchemeMode)
+                else -> {
+                    if (darkTheme) Material3DarkColorScheme else Material3LightColorScheme
                 }
-                MiuixTheme(
-                    controller = themeController,
-                    smoothRounding = true,
+            }
+            val semanticColors = remember(darkTheme, isDynamicColorActive, colors) {
+                resolveSemanticColors(
+                    darkTheme = darkTheme,
+                    style = UiStyle.MATERIAL3,
+                    isDynamicColorActive = isDynamicColorActive,
+                    colorScheme = colors
+                )
+            }
+            CompositionLocalProvider(LocalSemanticColors provides semanticColors) {
+                MaterialTheme(
+                    colorScheme = colors,
+                    shapes = Material3Shapes,
+                    typography = AcceleratorTypography,
+                    content = content
+                )
+            }
+        } else {
+            val colorSchemeMode = when (preferences.themeMode) {
+                UiThemeMode.SYSTEM -> ColorSchemeMode.System
+                UiThemeMode.LIGHT -> ColorSchemeMode.Light
+                UiThemeMode.DARK -> ColorSchemeMode.Dark
+            }
+            val themeController = remember(colorSchemeMode) {
+                ThemeController(colorSchemeMode = colorSchemeMode)
+            }
+            MiuixTheme(
+                controller = themeController,
+                smoothRounding = true
+            ) {
+                val miuixColors = MiuixTheme.colorScheme
+                val miuixSemanticColors = remember(darkTheme, miuixColors) {
+                    resolveMiuixSemanticColors(
+                        darkTheme = darkTheme,
+                        miuixColors = miuixColors
+                    )
+                }
+                CompositionLocalProvider(
+                    LocalSemanticColors provides miuixSemanticColors,
                     content = content
                 )
             }

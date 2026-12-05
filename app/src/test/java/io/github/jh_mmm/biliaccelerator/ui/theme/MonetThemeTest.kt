@@ -7,6 +7,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import top.yukonga.miuix.kmp.theme.darkColorScheme as miuixDarkColorScheme
+import top.yukonga.miuix.kmp.theme.lightColorScheme as miuixLightColorScheme
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -189,5 +191,22 @@ class MonetThemeTest {
         assertEquals(Color(0xFF277AF7), MiuixDarkColorScheme.primary)
         assertEquals(Color(0xFF000000), MiuixDarkColorScheme.surface)
         assertEquals(Color(0xFF242424), MiuixDarkColorScheme.surfaceContainer)
+    }
+
+    @Test
+    fun miuixSemanticColorsBindToOfficialMiuixColorScheme() {
+        val officialLight = miuixLightColorScheme()
+        val resolvedLight = resolveMiuixSemanticColors(darkTheme = false, miuixColors = officialLight)
+        assertEquals(officialLight.primary, resolvedLight.brandMetric)
+        assertEquals(officialLight.primary, resolvedLight.activeHeartbeatBadgeText)
+        assertEquals(officialLight.error, resolvedLight.inactiveBadgeText)
+        assertEquals(officialLight.onSurface, resolvedLight.heroTitle)
+
+        val officialDark = miuixDarkColorScheme()
+        val resolvedDark = resolveMiuixSemanticColors(darkTheme = true, miuixColors = officialDark)
+        assertEquals(officialDark.primary, resolvedDark.brandMetric)
+        assertEquals(officialDark.primary, resolvedDark.activeHeartbeatBadgeText)
+        assertEquals(officialDark.error, resolvedDark.inactiveBadgeText)
+        assertEquals(officialDark.onSurface, resolvedDark.heroTitle)
     }
 }

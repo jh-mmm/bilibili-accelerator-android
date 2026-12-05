@@ -4,6 +4,7 @@ import android.os.Build
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -11,6 +12,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -92,7 +94,6 @@ import io.github.jh_mmm.biliaccelerator.core.AcceleratorConfig
 import io.github.jh_mmm.biliaccelerator.core.BiliAcceleratorCore
 import io.github.jh_mmm.biliaccelerator.ui.components.AcceleratorIconButton
 import io.github.jh_mmm.biliaccelerator.ui.components.AcceleratorPage
-import io.github.jh_mmm.biliaccelerator.ui.components.HyperOsBackChevron
 import io.github.jh_mmm.biliaccelerator.ui.components.PreferenceActionItem
 import io.github.jh_mmm.biliaccelerator.ui.components.PreferenceDivider
 import io.github.jh_mmm.biliaccelerator.ui.components.PreferenceDropdownItem
@@ -115,6 +116,8 @@ import io.github.jh_mmm.biliaccelerator.ui.theme.resolveUseFloatingBottomBar
 import kotlinx.coroutines.CancellationException
 import top.yukonga.miuix.kmp.extra.SuperRadioButton
 import top.yukonga.miuix.kmp.extra.WindowDialog
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Back
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.miuixShape
 import kotlin.math.roundToInt
@@ -195,19 +198,78 @@ fun SettingsScreen(
         }
     }
 
-    // Dialog 1: Select UPOS (Material 3 dialog; MIUIX uses inline WindowDropdown)
-    SingleChoiceDialog(
-        show = showUposDialog,
-        title = stringResource(R.string.dialog_title_upos),
-        items = uposEntries,
-        selectedIndex = uposValues.indexOf(config.targetHost).coerceAtLeast(0),
-        onSelect = { index ->
-            val newHost = uposValues[index]
-            onConfigChange(config.copy(targetHost = newHost))
-            showUposDialog = false
-        },
-        onDismiss = { showUposDialog = false }
-    )
+    val isMiuixStyle = LocalUiStyle.current == UiStyle.MIUIX
+
+    // Material 3 dialogs only (MIUIX uses inline WindowDropdown / WindowSpinner)
+    if (!isMiuixStyle) {
+        SingleChoiceDialog(
+            show = showUposDialog,
+            title = stringResource(R.string.dialog_title_upos),
+            items = uposEntries,
+            selectedIndex = uposValues.indexOf(config.targetHost).coerceAtLeast(0),
+            onSelect = { index ->
+                val newHost = uposValues[index]
+                onConfigChange(config.copy(targetHost = newHost))
+                showUposDialog = false
+            },
+            onDismiss = { showUposDialog = false }
+        )
+
+        McdnStrategyDialog(
+            show = showMcdnStrategyDialog,
+            currentStrategy = config.mcdnStrategy,
+            onSelect = { newStrategy ->
+                onConfigChange(config.copy(mcdnStrategy = newStrategy))
+                showMcdnStrategyDialog = false
+            },
+            onDismiss = { showMcdnStrategyDialog = false }
+        )
+
+        run {
+            val styles = UiStyle.entries
+            SingleChoiceDialog(
+                show = showStyleDialog,
+                title = stringResource(R.string.label_ui_style),
+                items = styles.map { stringResource(it.labelRes) },
+                selectedIndex = styles.indexOf(uiPreferences.style),
+                onSelect = { index ->
+                    onUiPreferencesChange(uiPreferences.copy(style = styles[index]))
+                    showStyleDialog = false
+                },
+                onDismiss = { showStyleDialog = false }
+            )
+        }
+
+        run {
+            val bottomBarStyles = BottomBarStyle.entries
+            SingleChoiceDialog(
+                show = showBottomBarStyleDialog,
+                title = stringResource(R.string.label_bottom_bar_style),
+                items = bottomBarStyles.map { stringResource(it.labelRes) },
+                selectedIndex = bottomBarStyles.indexOf(uiPreferences.bottomBarStyle),
+                onSelect = { index ->
+                    onUiPreferencesChange(uiPreferences.copy(bottomBarStyle = bottomBarStyles[index]))
+                    showBottomBarStyleDialog = false
+                },
+                onDismiss = { showBottomBarStyleDialog = false }
+            )
+        }
+
+        run {
+            val modes = UiThemeMode.entries
+            SingleChoiceDialog(
+                show = showThemeModeDialog,
+                title = stringResource(R.string.label_theme_mode),
+                items = modes.map { stringResource(it.labelRes) },
+                selectedIndex = modes.indexOf(uiPreferences.themeMode),
+                onSelect = { index ->
+                    onUiPreferencesChange(uiPreferences.copy(themeMode = modes[index]))
+                    showThemeModeDialog = false
+                },
+                onDismiss = { showThemeModeDialog = false }
+            )
+        }
+    }
 
     // Dialog 1.5: Select MCDN Proxy Host
     ProxyHostDialog(
@@ -230,65 +292,6 @@ fun SettingsScreen(
         },
         onDismiss = { showCustomCdnDialog = false }
     )
-
-    // Dialog 1.6: Select MCDN Strategy (Material 3 dialog; MIUIX uses inline WindowSpinner)
-    McdnStrategyDialog(
-        show = showMcdnStrategyDialog,
-        currentStrategy = config.mcdnStrategy,
-        onSelect = { newStrategy ->
-            onConfigChange(config.copy(mcdnStrategy = newStrategy))
-            showMcdnStrategyDialog = false
-        },
-        onDismiss = { showMcdnStrategyDialog = false }
-    )
-
-    // Dialog 2: Select UI Style
-    run {
-        val styles = UiStyle.entries
-        SingleChoiceDialog(
-            show = showStyleDialog,
-            title = stringResource(R.string.label_ui_style),
-            items = styles.map { stringResource(it.labelRes) },
-            selectedIndex = styles.indexOf(uiPreferences.style),
-            onSelect = { index ->
-                onUiPreferencesChange(uiPreferences.copy(style = styles[index]))
-                showStyleDialog = false
-            },
-            onDismiss = { showStyleDialog = false }
-        )
-    }
-
-    // Dialog 2.5: Select Bottom Bar Style
-    run {
-        val bottomBarStyles = BottomBarStyle.entries
-        SingleChoiceDialog(
-            show = showBottomBarStyleDialog,
-            title = stringResource(R.string.label_bottom_bar_style),
-            items = bottomBarStyles.map { stringResource(it.labelRes) },
-            selectedIndex = bottomBarStyles.indexOf(uiPreferences.bottomBarStyle),
-            onSelect = { index ->
-                onUiPreferencesChange(uiPreferences.copy(bottomBarStyle = bottomBarStyles[index]))
-                showBottomBarStyleDialog = false
-            },
-            onDismiss = { showBottomBarStyleDialog = false }
-        )
-    }
-
-    // Dialog 3: Select Theme Mode
-    run {
-        val modes = UiThemeMode.entries
-        SingleChoiceDialog(
-            show = showThemeModeDialog,
-            title = stringResource(R.string.label_theme_mode),
-            items = modes.map { stringResource(it.labelRes) },
-            selectedIndex = modes.indexOf(uiPreferences.themeMode),
-            onSelect = { index ->
-                onUiPreferencesChange(uiPreferences.copy(themeMode = modes[index]))
-                showThemeModeDialog = false
-            },
-            onDismiss = { showThemeModeDialog = false }
-        )
-    }
 
     // Dialog 4: Confirm Clear
     if (LocalUiStyle.current == UiStyle.MIUIX) {
@@ -356,6 +359,18 @@ fun SettingsScreen(
                     targetContentEnter = fadeIn(snap()),
                     initialContentExit = fadeOut(snap())
                 )
+            } else if (isMiuixStyle) {
+                val hyperOsEasing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
+                val isDrillDown = targetState != SettingsSubPage.MAIN
+                if (isDrillDown) {
+                    slideInHorizontally(tween(320, easing = hyperOsEasing)) { it } togetherWith
+                        (slideOutHorizontally(tween(320, easing = hyperOsEasing)) { -it / 4 } +
+                            fadeOut(tween(240, easing = hyperOsEasing), targetAlpha = 0.72f))
+                } else {
+                    (slideInHorizontally(tween(300, easing = hyperOsEasing)) { -it / 4 } +
+                        fadeIn(tween(240, easing = hyperOsEasing), initialAlpha = 0.72f)) togetherWith
+                        slideOutHorizontally(tween(300, easing = hyperOsEasing)) { it }
+                }
             } else {
                 val isDrillDown = targetState != SettingsSubPage.MAIN
                 if (isDrillDown) {
@@ -382,7 +397,7 @@ fun SettingsScreen(
         }
 
         val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
-        val horizontalPadding = if (isMiuix) 12.dp else 14.dp
+        val horizontalPadding = if (isMiuix) 0.dp else 14.dp
 
         Box(modifier = Modifier.fillMaxSize().then(predictiveModifier)) {
             when (subPage) {
@@ -393,7 +408,7 @@ fun SettingsScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(pagePadding)
+                                .then(if (isMiuix) Modifier else Modifier.padding(pagePadding))
                                 .acceleratorOverScrollVertical()
                                 .nestedScroll(pageScroll.nestedScrollConnection)
                                 .then(
@@ -406,10 +421,10 @@ fun SettingsScreen(
                             contentPadding = PaddingValues(
                                 start = horizontalPadding,
                                 end = horizontalPadding,
-                                top = 8.dp,
+                                top = if (isMiuix) pagePadding.calculateTopPadding() + 4.dp else 8.dp,
                                 bottom = bottomContentPadding
                             ),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            verticalArrangement = if (isMiuix) Arrangement.Top else Arrangement.spacedBy(10.dp)
                         ) {
                             // Group 1: 核心路由与拦截策略
                             item(key = "header-core") {
@@ -420,7 +435,9 @@ fun SettingsScreen(
                             }
                             item(key = "card-core") {
                                 PreferenceGroupCard(
-                                    modifier = Modifier.widthIn(max = MaxSettingsContentWidth)
+                                    modifier = Modifier
+                                        .widthIn(max = MaxSettingsContentWidth)
+                                        .then(if (isMiuix) Modifier.padding(bottom = 12.dp) else Modifier)
                                 ) {
                                     PreferenceSwitchItem(
                                         title = stringResource(R.string.label_module_enabled),
@@ -513,7 +530,9 @@ fun SettingsScreen(
                             }
                             item(key = "card-network") {
                                 PreferenceGroupCard(
-                                    modifier = Modifier.widthIn(max = MaxSettingsContentWidth)
+                                    modifier = Modifier
+                                        .widthIn(max = MaxSettingsContentWidth)
+                                        .then(if (isMiuix) Modifier.padding(bottom = 12.dp) else Modifier)
                                 ) {
                                     PreferenceSwitchItem(
                                         title = stringResource(R.string.label_enable_pcdn_block),
@@ -653,7 +672,9 @@ fun SettingsScreen(
                             }
                             item(key = "card-diag") {
                                 PreferenceGroupCard(
-                                    modifier = Modifier.widthIn(max = MaxSettingsContentWidth)
+                                    modifier = Modifier
+                                        .widthIn(max = MaxSettingsContentWidth)
+                                        .then(if (isMiuix) Modifier.padding(bottom = 12.dp) else Modifier)
                                 ) {
                                     PreferenceActionItem(
                                         title = stringResource(R.string.btn_export_diag),
@@ -778,11 +799,11 @@ fun SettingsScreen(
                         navigationIcon = {
                             AcceleratorIconButton(
                                 onClick = { currentSubPage = SettingsSubPage.MAIN },
-                                modifier = if (isMiuix) Modifier.padding(start = 16.dp) else Modifier
+                                modifier = if (isMiuix) Modifier.padding(start = 18.dp) else Modifier
                             ) {
                                 if (isMiuix) {
                                     MiuixIcon(
-                                        imageVector = HyperOsBackChevron,
+                                        imageVector = MiuixIcons.Regular.Back,
                                         contentDescription = stringResource(R.string.action_back_to_settings),
                                         tint = MiuixTheme.colorScheme.onSurface
                                     )
@@ -801,16 +822,16 @@ fun SettingsScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(pagePadding)
+                                .then(if (isMiuix) Modifier else Modifier.padding(pagePadding))
                                 .acceleratorOverScrollVertical()
                                 .nestedScroll(pageScroll.nestedScrollConnection),
                             contentPadding = PaddingValues(
                                 start = horizontalPadding,
                                 end = horizontalPadding,
-                                top = 8.dp,
+                                top = if (isMiuix) pagePadding.calculateTopPadding() + 4.dp else 8.dp,
                                 bottom = bottomContentPadding
                             ),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            verticalArrangement = if (isMiuix) Arrangement.Top else Arrangement.spacedBy(10.dp)
                         ) {
                             item(key = "header-mcdn-relay") {
                                 PreferenceGroupTitle(
@@ -917,11 +938,11 @@ fun SettingsScreen(
                         navigationIcon = {
                             AcceleratorIconButton(
                                 onClick = { currentSubPage = SettingsSubPage.MAIN },
-                                modifier = if (isMiuix) Modifier.padding(start = 16.dp) else Modifier
+                                modifier = if (isMiuix) Modifier.padding(start = 18.dp) else Modifier
                             ) {
                                 if (isMiuix) {
                                     MiuixIcon(
-                                        imageVector = HyperOsBackChevron,
+                                        imageVector = MiuixIcons.Regular.Back,
                                         contentDescription = stringResource(R.string.action_back_to_settings),
                                         tint = MiuixTheme.colorScheme.onSurface
                                     )
@@ -941,16 +962,16 @@ fun SettingsScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(pagePadding)
+                                .then(if (isMiuix) Modifier else Modifier.padding(pagePadding))
                                 .acceleratorOverScrollVertical()
                                 .nestedScroll(pageScroll.nestedScrollConnection),
                             contentPadding = PaddingValues(
                                 start = horizontalPadding,
                                 end = horizontalPadding,
-                                top = 8.dp,
+                                top = if (isMiuix) pagePadding.calculateTopPadding() + 4.dp else 8.dp,
                                 bottom = bottomContentPadding
                             ),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            verticalArrangement = if (isMiuix) Arrangement.Top else Arrangement.spacedBy(10.dp)
                         ) {
                             item(key = "header-btr-main") {
                                 PreferenceGroupTitle(
@@ -960,7 +981,9 @@ fun SettingsScreen(
                             }
                             item(key = "card-btr-main") {
                                 PreferenceGroupCard(
-                                    modifier = Modifier.widthIn(max = MaxSettingsContentWidth)
+                                    modifier = Modifier
+                                        .widthIn(max = MaxSettingsContentWidth)
+                                        .then(if (isMiuix) Modifier.padding(bottom = 12.dp) else Modifier)
                                 ) {
                                     PreferenceSwitchItem(
                                         title = stringResource(R.string.label_btr_enable),
@@ -1194,42 +1217,6 @@ private fun SingleChoiceDialog(
     onSelect: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
-    if (LocalUiStyle.current == UiStyle.MIUIX) {
-        val radioShape = miuixShape(12.dp)
-        WindowDialog(
-            show = show,
-            title = title,
-            onDismissRequest = onDismiss
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 360.dp)
-                        .verticalScroll(rememberScrollState())
-                        .selectableGroup()
-                ) {
-                    items.forEachIndexed { index, text ->
-                        SuperRadioButton(
-                            title = text,
-                            selected = index == selectedIndex,
-                            onClick = { onSelect(index) },
-                            insideMargin = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                            modifier = Modifier.clip(radioShape)
-                        )
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                MiuixTextButton(
-                    text = stringResource(R.string.dialog_cancel),
-                    onClick = onDismiss,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
-        return
-    }
-
     if (!show) return
 
     AlertDialog(
@@ -1368,11 +1355,21 @@ private fun CustomCdnPoolDialog(
                     )
                 }
                 if (customPool.isNotEmpty()) {
-                    MiuixTextButton(
-                        text = stringResource(R.string.action_restore_default),
-                        onClick = { onSave(emptyList()) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        MiuixText(
+                            text = stringResource(R.string.action_restore_default),
+                            style = MiuixTheme.textStyles.body2,
+                            fontWeight = FontWeight.Medium,
+                            color = MiuixTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .clip(miuixShape(8.dp))
+                                .clickable(role = Role.Button, onClick = { onSave(emptyList()) })
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1747,51 +1744,13 @@ private fun McdnStrategyDialog(
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
-    if (!show && !isMiuix) return
+    if (!show) return
 
     val normalizedStrategy = BiliAcceleratorCore.normalizeMcdnStrategy(currentStrategy)
     val strategies = listOf(
         "proxy-all" to (stringResource(R.string.mcdn_strategy_all_title) to stringResource(R.string.mcdn_strategy_all_desc)),
         "proxy-v1" to (stringResource(R.string.mcdn_strategy_v1_title) to stringResource(R.string.mcdn_strategy_v1_desc))
     )
-
-    if (isMiuix) {
-        val radioShape = miuixShape(12.dp)
-        WindowDialog(
-            show = show,
-            title = stringResource(R.string.label_mcdn_strategy),
-            onDismissRequest = onDismiss
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .selectableGroup()
-                ) {
-                    strategies.forEach { (key, info) ->
-                        val (label, desc) = info
-                        val isSelected = key.equals(normalizedStrategy, ignoreCase = true)
-                        SuperRadioButton(
-                            title = label,
-                            summary = desc,
-                            selected = isSelected,
-                            onClick = { onSelect(key) },
-                            insideMargin = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                            modifier = Modifier.clip(radioShape)
-                        )
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                MiuixTextButton(
-                    text = stringResource(R.string.dialog_cancel),
-                    onClick = onDismiss,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
-        return
-    }
 
     AlertDialog(
         onDismissRequest = onDismiss,

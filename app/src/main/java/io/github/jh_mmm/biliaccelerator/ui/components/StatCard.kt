@@ -36,8 +36,7 @@ fun StatCard(
             modifier = modifier
                 .fillMaxWidth()
                 .semantics(mergeDescendants = true) {},
-            cornerRadius = 16.dp,
-            insideMargin = PaddingValues(14.dp)
+            insideMargin = PaddingValues(16.dp)
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),

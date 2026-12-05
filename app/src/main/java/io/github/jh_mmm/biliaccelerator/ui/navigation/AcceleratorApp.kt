@@ -41,6 +41,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.jh_mmm.biliaccelerator.R
 import io.github.jh_mmm.biliaccelerator.core.AcceleratorConfig
@@ -150,14 +151,14 @@ fun AcceleratorApp(
     ) {
         val useNavigationRail = maxWidth >= 600.dp
 
-        val bottomBarScrollConnection = remember(useFloating, useNavigationRail, touchExplorationEnabled) {
+        val bottomBarScrollConnection = remember(isMiuix, useFloating, useNavigationRail, touchExplorationEnabled) {
             object : NestedScrollConnection {
                 override fun onPostScroll(
                     consumed: Offset,
                     available: Offset,
                     source: NestedScrollSource
                 ): Offset {
-                    if (useFloating && !useNavigationRail && !touchExplorationEnabled) {
+                    if (!isMiuix && useFloating && !useNavigationRail && !touchExplorationEnabled) {
                         if (consumed.y < -8f) {
                             isFloatingBarVisibleByScroll = false
                         } else if (consumed.y > 8f) {
@@ -173,7 +174,7 @@ fun AcceleratorApp(
         val fallbackBottomPadding = navBarBottom + if (useFloating) 98.dp else 88.dp
         val isShowingBottomBarSlot = !useNavigationRail &&
             !(currentDestination == TopLevelDestination.SETTINGS && isInSettingsSubPage)
-        val bottomContentPadding = if (!isShowingBottomBarSlot) {
+        val materialBottomContentPadding = if (!isShowingBottomBarSlot) {
             navBarBottom + 16.dp
         } else if (measuredBottomBarHeight > 0.dp) {
             measuredBottomBarHeight + 12.dp
@@ -182,15 +183,17 @@ fun AcceleratorApp(
         }
 
         val showBottomBar = isShowingBottomBarSlot &&
-            (!useFloating || touchExplorationEnabled || !canActiveListScroll || isFloatingBarVisibleByScroll)
+            (isMiuix || !useFloating || touchExplorationEnabled || !canActiveListScroll || isFloatingBarVisibleByScroll)
 
         val snackbarBottomPadding = if (showBottomBar) {
-            bottomContentPadding
+            materialBottomContentPadding
         } else {
             navBarBottom + 16.dp
         }
 
-        val tabContent: @Composable () -> Unit = {
+        val activeBottomScrollConnection = if (isMiuix || useNavigationRail) null else bottomBarScrollConnection
+
+        val tabContent: @Composable (Dp) -> Unit = { resolvedBottomContentPadding ->
             Crossfade(
                 targetState = currentDestination,
                 animationSpec = if (reducedMotion) snap() else tween(),
@@ -214,8 +217,8 @@ fun AcceleratorApp(
                             onLogClick = onLogClick,
                             uposEntries = uposEntries,
                             uposValues = uposValues,
-                            bottomContentPadding = bottomContentPadding,
-                            bottomBarScrollConnection = if (useNavigationRail) null else bottomBarScrollConnection
+                            bottomContentPadding = resolvedBottomContentPadding,
+                            bottomBarScrollConnection = activeBottomScrollConnection
                         )
                     }
                     TopLevelDestination.SETTINGS -> {
@@ -235,8 +238,8 @@ fun AcceleratorApp(
                             },
                             uposEntries = uposEntries,
                             uposValues = uposValues,
-                            bottomContentPadding = bottomContentPadding,
-                            bottomBarScrollConnection = if (useNavigationRail) null else bottomBarScrollConnection,
+                            bottomContentPadding = resolvedBottomContentPadding,
+                            bottomBarScrollConnection = activeBottomScrollConnection,
                             onSubPageStateChange = { inSubPage -> isInSettingsSubPage = inSubPage }
                         )
                     }
@@ -245,8 +248,8 @@ fun AcceleratorApp(
                             versionName = versionName,
                             versionCode = versionCode,
                             listState = aboutListState,
-                            bottomContentPadding = bottomContentPadding,
-                            bottomBarScrollConnection = if (useNavigationRail) null else bottomBarScrollConnection
+                            bottomContentPadding = resolvedBottomContentPadding,
+                            bottomBarScrollConnection = activeBottomScrollConnection
                         )
                     }
                 }
@@ -276,9 +279,13 @@ fun AcceleratorApp(
                             isInSettingsSubPage = false
                         }
                     },
-                    modifier = Modifier.onSizeChanged { size ->
-                        if (size.height > 0) {
-                            measuredBottomBarHeightPx = size.height
+                    modifier = if (isMiuix) {
+                        Modifier
+                    } else {
+                        Modifier.onSizeChanged { size ->
+                            if (size.height > 0) {
+                                measuredBottomBarHeightPx = size.height
+                            }
                         }
                     }
                 )
@@ -312,7 +319,7 @@ fun AcceleratorApp(
                             state = miuixSnackbarHostState,
                             modifier = Modifier
                                 .padding(horizontal = 16.dp)
-                                .padding(bottom = if (showBottomBar) 8.dp else navBarBottom + 16.dp)
+                                .padding(bottom = if (isShowingBottomBarSlot) 8.dp else navBarBottom + 16.dp)
                         )
                     },
                     bottomBar = {
@@ -320,8 +327,13 @@ fun AcceleratorApp(
                             animatedBottomBar()
                         }
                     }
-                ) { _ ->
-                    tabContent()
+                ) { scaffoldPadding ->
+                    val miuixBottomContentPadding = if (isShowingBottomBarSlot) {
+                        scaffoldPadding.calculateBottomPadding() + 12.dp
+                    } else {
+                        navBarBottom + 16.dp
+                    }
+                    tabContent(miuixBottomContentPadding)
                 }
             } else {
                 Box(
@@ -329,7 +341,7 @@ fun AcceleratorApp(
                         .weight(1f)
                         .fillMaxHeight()
                 ) {
-                    tabContent()
+                    tabContent(materialBottomContentPadding)
 
                     SnackbarHost(
                         hostState = snackbarHostState,
