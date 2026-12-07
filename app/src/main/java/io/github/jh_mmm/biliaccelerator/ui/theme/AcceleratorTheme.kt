@@ -128,26 +128,26 @@ fun resolveAdaptiveHorizontalMargin(maxWidth: Dp): Dp = when {
 }
 
 /**
- * Resolves accessible (>= 4.5:1 WCAG AA) MIUIX semantic tokens bound to official [MiuixColors]
- * surfaces and container foreground roles (`onPrimaryVariant`, `onErrorContainer`).
+ * Resolves accessible (>= 4.5:1 WCAG AA) MIUIX semantic tokens from raw theme color roles.
  */
 internal fun resolveMiuixSemanticColors(
     darkTheme: Boolean,
-    miuixColors: MiuixColors
+    surfaceContainer: Color,
+    primaryAccent: Color,
+    onPrimaryVariant: Color,
+    errorAccent: Color,
+    onErrorContainer: Color
 ): AcceleratorSemanticColors {
     val base = if (darkTheme) DarkSemanticColors else LightSemanticColors
-    val surfaceContainer = miuixColors.surfaceContainer
-    val primaryAccent = miuixColors.primary
-    val errorAccent = miuixColors.error
 
     return if (darkTheme) {
         val tintAlpha = 0.22f
         base.copy(
-            brandMetric = miuixColors.onPrimaryVariant,
+            brandMetric = onPrimaryVariant,
             activeHeartbeatBadgeBg = primaryAccent.copy(alpha = tintAlpha).compositeOver(surfaceContainer),
-            activeHeartbeatBadgeText = miuixColors.onPrimaryVariant,
+            activeHeartbeatBadgeText = onPrimaryVariant,
             inactiveBadgeBg = errorAccent.copy(alpha = tintAlpha).compositeOver(surfaceContainer),
-            inactiveBadgeText = miuixColors.onErrorContainer
+            inactiveBadgeText = onErrorContainer
         )
     } else {
         val tintAlpha = 0.10f
@@ -157,6 +157,22 @@ internal fun resolveMiuixSemanticColors(
         )
     }
 }
+
+/**
+ * Resolves accessible (>= 4.5:1 WCAG AA) MIUIX semantic tokens bound to official [MiuixColors]
+ * surfaces and container foreground roles (`onPrimaryVariant`, `onErrorContainer`).
+ */
+internal fun resolveMiuixSemanticColors(
+    darkTheme: Boolean,
+    miuixColors: MiuixColors
+): AcceleratorSemanticColors = resolveMiuixSemanticColors(
+    darkTheme = darkTheme,
+    surfaceContainer = miuixColors.surfaceContainer,
+    primaryAccent = miuixColors.primary,
+    onPrimaryVariant = miuixColors.onPrimaryVariant,
+    errorAccent = miuixColors.error,
+    onErrorContainer = miuixColors.onErrorContainer
+)
 
 @Composable
 fun AcceleratorTheme(

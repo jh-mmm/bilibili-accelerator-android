@@ -7,13 +7,24 @@ import io.github.jh_mmm.biliaccelerator.ui.components.HyperFrostedGlassDefaults
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import top.yukonga.miuix.kmp.theme.darkColorScheme
-import top.yukonga.miuix.kmp.theme.lightColorScheme
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 
 class MiuixThemeTest {
+
+    // Official Miuix 0.8.8 light/dark palette tokens (avoids loading Java-21 Miuix bytecode on JDK 17 CI)
+    private val miuixLightSurfaceContainer = Color(0xFFFFFFFF)
+    private val miuixLightPrimary = Color(0xFF3482FF)
+    private val miuixLightOnPrimaryVariant = Color(0xFFAECDFF)
+    private val miuixLightError = Color(0xFFE94634)
+    private val miuixLightOnErrorContainer = Color(0xFF410002)
+
+    private val miuixDarkSurfaceContainer = Color(0xFF242424)
+    private val miuixDarkPrimary = Color(0xFF277AF7)
+    private val miuixDarkOnPrimaryVariant = Color(0xFF99C7F1)
+    private val miuixDarkError = Color(0xFFF12522)
+    private val miuixDarkOnErrorContainer = Color(0xFFFFDAD6)
 
     private fun relativeLuminance(color: Color): Double {
         fun linear(c: Float): Double {
@@ -65,36 +76,42 @@ class MiuixThemeTest {
 
     @Test
     fun lightMiuixSemanticColorsMeetWcagAaContrast() {
-        val miuixLight = lightColorScheme()
         val resolved = resolveMiuixSemanticColors(
             darkTheme = false,
-            miuixColors = miuixLight
+            surfaceContainer = miuixLightSurfaceContainer,
+            primaryAccent = miuixLightPrimary,
+            onPrimaryVariant = miuixLightOnPrimaryVariant,
+            errorAccent = miuixLightError,
+            onErrorContainer = miuixLightOnErrorContainer
         )
 
         assertSemanticContrast(
             modeLabel = "Light",
             resolved = resolved,
-            cardSurface = miuixLight.surfaceContainer,
+            cardSurface = miuixLightSurfaceContainer,
             logTagAlpha = 0.10f
         )
     }
 
     @Test
     fun darkMiuixSemanticColorsBindOfficialRolesAndMeetWcagAaContrast() {
-        val miuixDark = darkColorScheme()
         val resolved = resolveMiuixSemanticColors(
             darkTheme = true,
-            miuixColors = miuixDark
+            surfaceContainer = miuixDarkSurfaceContainer,
+            primaryAccent = miuixDarkPrimary,
+            onPrimaryVariant = miuixDarkOnPrimaryVariant,
+            errorAccent = miuixDarkError,
+            onErrorContainer = miuixDarkOnErrorContainer
         )
 
-        assertEquals(miuixDark.onPrimaryVariant, resolved.brandMetric)
-        assertEquals(miuixDark.onPrimaryVariant, resolved.activeHeartbeatBadgeText)
-        assertEquals(miuixDark.onErrorContainer, resolved.inactiveBadgeText)
+        assertEquals(miuixDarkOnPrimaryVariant, resolved.brandMetric)
+        assertEquals(miuixDarkOnPrimaryVariant, resolved.activeHeartbeatBadgeText)
+        assertEquals(miuixDarkOnErrorContainer, resolved.inactiveBadgeText)
 
         assertSemanticContrast(
             modeLabel = "Dark",
             resolved = resolved,
-            cardSurface = miuixDark.surfaceContainer,
+            cardSurface = miuixDarkSurfaceContainer,
             logTagAlpha = 0.16f
         )
     }
