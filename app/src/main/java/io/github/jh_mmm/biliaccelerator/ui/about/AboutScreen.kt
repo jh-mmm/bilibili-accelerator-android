@@ -15,17 +15,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.HelpOutline
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.Code
-import androidx.compose.material.icons.outlined.RocketLaunch
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -33,7 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -47,12 +35,11 @@ import androidx.core.graphics.drawable.toBitmap
 import io.github.jh_mmm.biliaccelerator.R
 import io.github.jh_mmm.biliaccelerator.ui.components.AcceleratorPage
 import io.github.jh_mmm.biliaccelerator.ui.components.PreferenceActionItem
-import io.github.jh_mmm.biliaccelerator.ui.components.PreferenceDivider
 import io.github.jh_mmm.biliaccelerator.ui.components.PreferenceGroupCard
 import io.github.jh_mmm.biliaccelerator.ui.components.PreferenceGroupTitle
 import io.github.jh_mmm.biliaccelerator.ui.components.acceleratorOverScrollVertical
-import io.github.jh_mmm.biliaccelerator.ui.theme.LocalUiStyle
-import io.github.jh_mmm.biliaccelerator.ui.theme.UiStyle
+import io.github.jh_mmm.biliaccelerator.ui.theme.acceleratorSemanticColors
+import io.github.jh_mmm.biliaccelerator.ui.theme.horizontalContentMargin
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.GridView
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -68,12 +55,10 @@ fun AboutScreen(
     versionName: String,
     versionCode: Long,
     listState: LazyListState = rememberLazyListState(),
-    bottomContentPadding: Dp = 80.dp,
-    bottomBarScrollConnection: NestedScrollConnection? = null
+    bottomContentPadding: Dp = 80.dp
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
-    val uiStyle = LocalUiStyle.current
     val iconSizePx = with(density) { 72.dp.roundToPx().coerceAtLeast(144) }
 
     val appIcon = remember(context, iconSizePx) {
@@ -92,29 +77,18 @@ fun AboutScreen(
     }
 
     AcceleratorPage(title = stringResource(R.string.title_about)) { pagePadding, pageScroll ->
-        val isMiuix = uiStyle == UiStyle.MIUIX
         LazyColumn(
             state = listState,
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (isMiuix) Modifier else Modifier.padding(pagePadding))
                 .acceleratorOverScrollVertical()
-                .nestedScroll(pageScroll.nestedScrollConnection)
-                .then(
-                    if (bottomBarScrollConnection != null) {
-                        Modifier.nestedScroll(bottomBarScrollConnection)
-                    } else {
-                        Modifier
-                    }
-                ),
+                .nestedScroll(pageScroll.nestedScrollConnection),
             contentPadding = PaddingValues(
-                start = if (isMiuix) 0.dp else 14.dp,
-                end = if (isMiuix) 0.dp else 14.dp,
-                top = if (isMiuix) pagePadding.calculateTopPadding() + 8.dp else 8.dp,
+                top = pagePadding.calculateTopPadding() + 12.dp,
                 bottom = bottomContentPadding
             ),
-            verticalArrangement = if (isMiuix) Arrangement.Top else Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.Top
         ) {
             // Header Card: App Info
             item(key = "app-header") {
@@ -125,7 +99,7 @@ fun AboutScreen(
                     modifier = Modifier
                         .widthIn(max = MaxAboutContentWidth)
                         .fillMaxWidth()
-                        .then(if (isMiuix) Modifier.padding(bottom = 12.dp) else Modifier)
+                        .padding(bottom = 12.dp)
                 )
             }
 
@@ -140,30 +114,23 @@ fun AboutScreen(
                 PreferenceGroupCard(
                     modifier = Modifier
                         .widthIn(max = MaxAboutContentWidth)
-                        .then(if (isMiuix) Modifier.padding(bottom = 12.dp) else Modifier)
+                        .padding(bottom = 12.dp)
                 ) {
                     PreferenceActionItem(
                         title = stringResource(R.string.about_link_repo_title),
                         summary = stringResource(R.string.about_link_repo_summary),
-                        icon = Icons.Outlined.Code,
                         onClick = { openUrl("https://github.com/jh-mmm/bilibili-accelerator-android") }
                     )
-
-                    PreferenceDivider()
 
                     PreferenceActionItem(
                         title = stringResource(R.string.about_link_releases_title),
                         summary = stringResource(R.string.about_link_releases_summary),
-                        icon = Icons.AutoMirrored.Outlined.OpenInNew,
                         onClick = { openUrl("https://github.com/jh-mmm/bilibili-accelerator-android/releases") }
                     )
-
-                    PreferenceDivider()
 
                     PreferenceActionItem(
                         title = stringResource(R.string.about_link_issues_title),
                         summary = stringResource(R.string.about_link_issues_summary),
-                        icon = Icons.AutoMirrored.Outlined.HelpOutline,
                         onClick = { openUrl("https://github.com/jh-mmm/bilibili-accelerator-android/issues") }
                     )
                 }
@@ -183,16 +150,12 @@ fun AboutScreen(
                     PreferenceActionItem(
                         title = "realzza/bilibili-accelerator",
                         summary = stringResource(R.string.about_credit_upstream_summary),
-                        icon = Icons.AutoMirrored.Outlined.OpenInNew,
                         onClick = { openUrl("https://github.com/realzza/bilibili-accelerator") }
                     )
-
-                    PreferenceDivider()
 
                     PreferenceActionItem(
                         title = "MrTangLuyao/Bilibili-thread-ripper",
                         summary = stringResource(R.string.about_credit_btr_summary),
-                        icon = Icons.AutoMirrored.Outlined.OpenInNew,
                         onClick = { openUrl("https://github.com/MrTangLuyao/Bilibili-thread-ripper") }
                     )
                 }
@@ -208,74 +171,16 @@ private fun AboutHeaderCard(
     versionCode: Long,
     modifier: Modifier = Modifier
 ) {
-    if (LocalUiStyle.current == UiStyle.MIUIX) {
-        val iconShape = miuixShape(18.dp)
-        MiuixCard(
-            modifier = modifier.padding(horizontal = 12.dp),
-            insideMargin = PaddingValues(20.dp)
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (appIcon != null) {
-                    Image(
-                        bitmap = appIcon,
-                        contentDescription = null,
-                        modifier = Modifier
-                            .size(72.dp)
-                            .clip(iconShape)
-                    )
-                } else {
-                    MiuixIcon(
-                        imageVector = MiuixIcons.Regular.GridView,
-                        contentDescription = null,
-                        modifier = Modifier
-                            .size(72.dp)
-                            .clip(iconShape),
-                        tint = MiuixTheme.colorScheme.primary
-                    )
-                }
+    val iconShape = miuixShape(18.dp)
+    val horizontalMargin = horizontalContentMargin()
+    val semanticColors = acceleratorSemanticColors()
 
-                MiuixText(
-                    text = stringResource(R.string.app_name),
-                    style = MiuixTheme.textStyles.title3,
-                    fontWeight = FontWeight.Bold,
-                    color = MiuixTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center
-                )
-
-                MiuixText(
-                    text = stringResource(R.string.about_version_license_format, versionName, versionCode),
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Medium,
-                    textAlign = TextAlign.Center
-                )
-
-                MiuixText(
-                    text = stringResource(R.string.about_description),
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-            }
-        }
-        return
-    }
-
-    Card(
-        modifier = modifier,
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    MiuixCard(
+        modifier = modifier.padding(horizontal = horizontalMargin),
+        insideMargin = PaddingValues(20.dp)
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
+            modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -285,39 +190,39 @@ private fun AboutHeaderCard(
                     contentDescription = null,
                     modifier = Modifier
                         .size(72.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(iconShape)
                 )
             } else {
-                Icon(
-                    imageVector = Icons.Outlined.RocketLaunch,
+                MiuixIcon(
+                    imageVector = MiuixIcons.Regular.GridView,
                     contentDescription = null,
                     modifier = Modifier
                         .size(72.dp)
-                        .clip(RoundedCornerShape(16.dp)),
-                    tint = MaterialTheme.colorScheme.primary
+                        .clip(iconShape),
+                    tint = MiuixTheme.colorScheme.primary
                 )
             }
 
-            Text(
+            MiuixText(
                 text = stringResource(R.string.app_name),
-                style = MaterialTheme.typography.titleLarge,
+                style = MiuixTheme.textStyles.title3,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = MiuixTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center
             )
 
-            Text(
+            MiuixText(
                 text = stringResource(R.string.about_version_license_format, versionName, versionCode),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
+                style = MiuixTheme.textStyles.body2,
+                color = semanticColors.brandMetric,
                 fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center
             )
 
-            Text(
+            MiuixText(
                 text = stringResource(R.string.about_description),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 4.dp)
             )

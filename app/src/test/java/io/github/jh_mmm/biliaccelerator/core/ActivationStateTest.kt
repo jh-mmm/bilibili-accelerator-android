@@ -478,7 +478,7 @@ class ActivationStateTest {
     }
 
     @Test
-    fun testUposDisplayNameAndUiStyleLabel() {
+    fun testUposDisplayNameResolution() {
         val entries = listOf(
             "腾讯云 (国内) - upos-sz-mirrorcos",
             "阿里云 (国内) - upos-sz-mirrorali",
@@ -515,52 +515,9 @@ class ActivationStateTest {
             )
         )
         assertEquals(
-            "MIUIX",
-            io.github.jh_mmm.biliaccelerator.ui.theme.UiStyle.MIUIX.label
-        )
-        assertEquals(
-            "Material 3",
-            io.github.jh_mmm.biliaccelerator.ui.theme.UiStyle.MATERIAL3.label
-        )
-        assertEquals(
-            listOf(
-                io.github.jh_mmm.biliaccelerator.ui.theme.UiStyle.MIUIX,
-                io.github.jh_mmm.biliaccelerator.ui.theme.UiStyle.MATERIAL3
-            ),
-            io.github.jh_mmm.biliaccelerator.ui.theme.UiStyle.entries
-        )
-        assertEquals(
-            io.github.jh_mmm.biliaccelerator.ui.theme.UiStyle.MATERIAL3,
-            io.github.jh_mmm.biliaccelerator.ui.theme.UiStyle.fromStoredName("MATERIAL3_EXPRESSIVE")
-        )
-        assertEquals(
             "腾讯云国内o1",
             io.github.jh_mmm.biliaccelerator.ui.dashboard.resolveUposDisplayName(
                 "upos-sz-mirrorcoso1.bilivideo.com"
-            )
-        )
-        assertTrue(
-            io.github.jh_mmm.biliaccelerator.ui.theme.resolveUseFloatingBottomBar(
-                io.github.jh_mmm.biliaccelerator.ui.theme.UiStyle.MIUIX,
-                io.github.jh_mmm.biliaccelerator.ui.theme.BottomBarStyle.FOLLOW_STYLE
-            )
-        )
-        assertFalse(
-            io.github.jh_mmm.biliaccelerator.ui.theme.resolveUseFloatingBottomBar(
-                io.github.jh_mmm.biliaccelerator.ui.theme.UiStyle.MATERIAL3,
-                io.github.jh_mmm.biliaccelerator.ui.theme.BottomBarStyle.FOLLOW_STYLE
-            )
-        )
-        assertTrue(
-            io.github.jh_mmm.biliaccelerator.ui.theme.resolveUseFloatingBottomBar(
-                io.github.jh_mmm.biliaccelerator.ui.theme.UiStyle.MATERIAL3,
-                io.github.jh_mmm.biliaccelerator.ui.theme.BottomBarStyle.FLOATING
-            )
-        )
-        assertFalse(
-            io.github.jh_mmm.biliaccelerator.ui.theme.resolveUseFloatingBottomBar(
-                io.github.jh_mmm.biliaccelerator.ui.theme.UiStyle.MIUIX,
-                io.github.jh_mmm.biliaccelerator.ui.theme.BottomBarStyle.DOCKED
             )
         )
     }

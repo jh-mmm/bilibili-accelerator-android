@@ -1,48 +1,36 @@
 package io.github.jh_mmm.biliaccelerator.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeTopAppBar
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import io.github.jh_mmm.biliaccelerator.ui.theme.LocalUiStyle
-import io.github.jh_mmm.biliaccelerator.ui.theme.UiStyle
+import androidx.compose.ui.layout.SubcomposeLayout
 import io.github.jh_mmm.biliaccelerator.ui.theme.isReducedMotionEnabled
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import top.yukonga.miuix.kmp.basic.IconButton as MiuixIconButton
-import top.yukonga.miuix.kmp.basic.Scaffold as MiuixScaffold
 import top.yukonga.miuix.kmp.basic.ScrollBehavior as MiuixTopBarScrollBehavior
 import top.yukonga.miuix.kmp.basic.TopAppBar as MiuixTopAppBar
 
 @Stable
 class AcceleratorPageScroll(
     val nestedScrollConnection: NestedScrollConnection,
-    val miuixScrollBehavior: MiuixTopBarScrollBehavior? = null
+    val miuixScrollBehavior: MiuixTopBarScrollBehavior
 )
 
 @Composable
 fun Modifier.acceleratorOverScrollVertical(): Modifier {
-    val uiStyle = LocalUiStyle.current
     val reducedMotion = isReducedMotionEnabled()
     // MiuixTheme already installs MiuixOverscrollFactory via LocalOverscrollFactory for spring
     // overscroll on all Compose scrollables; attach scrollEndHaptic() for authentic boundary haptics.
-    return if (uiStyle == UiStyle.MIUIX && !reducedMotion) {
+    return if (!reducedMotion) {
         this.scrollEndHaptic()
     } else {
         this
@@ -56,24 +44,21 @@ fun AcceleratorIconButton(
     enabled: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    if (LocalUiStyle.current == UiStyle.MIUIX) {
-        MiuixIconButton(
-            onClick = onClick,
-            modifier = modifier,
-            enabled = enabled,
-            content = content
-        )
-    } else {
-        IconButton(
-            onClick = onClick,
-            modifier = modifier,
-            enabled = enabled,
-            content = content
-        )
-    }
+    MiuixIconButton(
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        content = content
+    )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Lightweight MIUIX page container with a collapsing [MiuixTopAppBar] (or [SmallTopAppBar]).
+ *
+ * Uses [SubcomposeLayout] instead of a nested [top.yukonga.miuix.kmp.basic.Scaffold] so the
+ * application maintains a single root `MiuixScaffold` (owning `bottomBar`, `snackbarHost`, and
+ * `MiuixPopupHost`) while each page/sub-page still slides together with its own TopAppBar.
+ */
 @Composable
 fun AcceleratorPage(
     title: String,
@@ -83,97 +68,48 @@ fun AcceleratorPage(
     actions: @Composable RowScope.() -> Unit = {},
     content: @Composable (PaddingValues, AcceleratorPageScroll) -> Unit
 ) {
-    val uiStyle = LocalUiStyle.current
-
-    if (uiStyle == UiStyle.MIUIX) {
-        val miuixScrollBehavior = MiuixScrollBehavior()
-        val pageScroll = remember(miuixScrollBehavior) {
-            AcceleratorPageScroll(
-                nestedScrollConnection = miuixScrollBehavior.nestedScrollConnection,
-                miuixScrollBehavior = miuixScrollBehavior
-            )
-        }
-        MiuixScaffold(
-            modifier = modifier,
-            containerColor = MiuixTheme.colorScheme.surface,
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            popupHost = {},
-            topBar = {
-                if (useCompactTopBar) {
-                    SmallTopAppBar(
-                        title = title,
-                        navigationIcon = navigationIcon,
-                        actions = actions,
-                        scrollBehavior = miuixScrollBehavior
-                    )
-                } else {
-                    MiuixTopAppBar(
-                        title = title,
-                        navigationIcon = navigationIcon,
-                        actions = actions,
-                        scrollBehavior = miuixScrollBehavior
-                    )
-                }
-            }
-        ) { padding ->
-            content(padding, pageScroll)
-        }
-    } else {
-        val scrollBehavior = if (useCompactTopBar) {
-            TopAppBarDefaults.pinnedScrollBehavior()
-        } else {
-            TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-        }
-        val pageScroll = remember(scrollBehavior) {
-            AcceleratorPageScroll(
-                nestedScrollConnection = scrollBehavior.nestedScrollConnection,
-                miuixScrollBehavior = null
-            )
-        }
-        val topBarColors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer
+    val miuixScrollBehavior = MiuixScrollBehavior()
+    val pageScroll = remember(miuixScrollBehavior) {
+        AcceleratorPageScroll(
+            nestedScrollConnection = miuixScrollBehavior.nestedScrollConnection,
+            miuixScrollBehavior = miuixScrollBehavior
         )
+    }
 
-        Scaffold(
-            modifier = modifier,
-            containerColor = MaterialTheme.colorScheme.surface,
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            topBar = {
-                if (useCompactTopBar) {
-                    TopAppBar(
-                        title = {
-                            Text(
-                                text = title,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        navigationIcon = navigationIcon,
-                        actions = actions,
-                        scrollBehavior = scrollBehavior,
-                        colors = topBarColors
-                    )
-                } else {
-                    LargeTopAppBar(
-                        title = {
-                            Text(
-                                text = title,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        navigationIcon = navigationIcon,
-                        actions = actions,
-                        scrollBehavior = scrollBehavior,
-                        colors = topBarColors
-                    )
-                }
+    SubcomposeLayout(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MiuixTheme.colorScheme.surface)
+    ) { constraints ->
+        val looseConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+        val topBarPlaceables = subcompose("topBar") {
+            if (useCompactTopBar) {
+                SmallTopAppBar(
+                    title = title,
+                    navigationIcon = navigationIcon,
+                    actions = actions,
+                    scrollBehavior = miuixScrollBehavior
+                )
+            } else {
+                MiuixTopAppBar(
+                    title = title,
+                    navigationIcon = navigationIcon,
+                    actions = actions,
+                    scrollBehavior = miuixScrollBehavior
+                )
             }
-        ) { padding ->
-            content(padding, pageScroll)
+        }.map { it.measure(looseConstraints) }
+
+        val topBarHeight = topBarPlaceables.maxOfOrNull { it.height } ?: 0
+        val topPadding = PaddingValues(top = topBarHeight.toDp())
+
+        val bodyPlaceables = subcompose("body") {
+            content(topPadding, pageScroll)
+        }.map { it.measure(constraints) }
+
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            bodyPlaceables.forEach { it.placeRelative(0, 0) }
+            topBarPlaceables.forEach { it.placeRelative(0, 0) }
         }
     }
 }

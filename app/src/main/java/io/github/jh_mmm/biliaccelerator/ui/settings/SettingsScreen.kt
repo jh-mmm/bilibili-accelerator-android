@@ -1,18 +1,14 @@
 package io.github.jh_mmm.biliaccelerator.ui.settings
 
-import android.os.Build
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,45 +20,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.AltRoute
-import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.ColorLens
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Dns
-import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.Policy
-import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.Route
-import androidx.compose.material.icons.outlined.Science
-import androidx.compose.material.icons.outlined.Security
-import androidx.compose.material.icons.outlined.Speed
-import androidx.compose.material.icons.outlined.SyncAlt
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.outlined.ViewAgenda
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -78,12 +44,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -95,7 +58,6 @@ import io.github.jh_mmm.biliaccelerator.core.BiliAcceleratorCore
 import io.github.jh_mmm.biliaccelerator.ui.components.AcceleratorIconButton
 import io.github.jh_mmm.biliaccelerator.ui.components.AcceleratorPage
 import io.github.jh_mmm.biliaccelerator.ui.components.PreferenceActionItem
-import io.github.jh_mmm.biliaccelerator.ui.components.PreferenceDivider
 import io.github.jh_mmm.biliaccelerator.ui.components.PreferenceDropdownItem
 import io.github.jh_mmm.biliaccelerator.ui.components.PreferenceGroupCard
 import io.github.jh_mmm.biliaccelerator.ui.components.PreferenceGroupTitle
@@ -105,15 +67,11 @@ import io.github.jh_mmm.biliaccelerator.ui.components.PreferenceSpinnerItem
 import io.github.jh_mmm.biliaccelerator.ui.components.PreferenceSpinnerOption
 import io.github.jh_mmm.biliaccelerator.ui.components.PreferenceSwitchItem
 import io.github.jh_mmm.biliaccelerator.ui.components.acceleratorOverScrollVertical
-import io.github.jh_mmm.biliaccelerator.ui.dashboard.resolveUposDisplayName
-import io.github.jh_mmm.biliaccelerator.ui.theme.BottomBarStyle
-import io.github.jh_mmm.biliaccelerator.ui.theme.LocalUiStyle
 import io.github.jh_mmm.biliaccelerator.ui.theme.UiPreferences
-import io.github.jh_mmm.biliaccelerator.ui.theme.UiStyle
 import io.github.jh_mmm.biliaccelerator.ui.theme.UiThemeMode
 import io.github.jh_mmm.biliaccelerator.ui.theme.isReducedMotionEnabled
-import io.github.jh_mmm.biliaccelerator.ui.theme.resolveUseFloatingBottomBar
 import kotlinx.coroutines.CancellationException
+import top.yukonga.miuix.kmp.anim.folmeSpring
 import top.yukonga.miuix.kmp.extra.SuperRadioButton
 import top.yukonga.miuix.kmp.extra.WindowDialog
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -135,7 +93,6 @@ enum class SettingsSubPage {
     BTR
 }
 
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     config: AcceleratorConfig,
@@ -148,7 +105,6 @@ fun SettingsScreen(
     uposValues: List<String>,
     mainListState: LazyListState = rememberLazyListState(),
     bottomContentPadding: Dp = 80.dp,
-    bottomBarScrollConnection: NestedScrollConnection? = null,
     onSubPageStateChange: (Boolean) -> Unit = {}
 ) {
     var currentSubPage by rememberSaveable { mutableStateOf(SettingsSubPage.MAIN) }
@@ -159,13 +115,8 @@ fun SettingsScreen(
     val btrRowFocusRequester = remember { FocusRequester() }
     val reducedMotion = isReducedMotionEnabled()
 
-    var showUposDialog by rememberSaveable { mutableStateOf(false) }
     var showProxyHostDialog by rememberSaveable { mutableStateOf(false) }
     var showCustomCdnDialog by rememberSaveable { mutableStateOf(false) }
-    var showMcdnStrategyDialog by rememberSaveable { mutableStateOf(false) }
-    var showStyleDialog by rememberSaveable { mutableStateOf(false) }
-    var showBottomBarStyleDialog by rememberSaveable { mutableStateOf(false) }
-    var showThemeModeDialog by rememberSaveable { mutableStateOf(false) }
     var showConfirmClearDialog by rememberSaveable { mutableStateOf(false) }
 
     val requiresModuleEnabledSummary = stringResource(R.string.summary_requires_module_enabled)
@@ -198,80 +149,7 @@ fun SettingsScreen(
         }
     }
 
-    val isMiuixStyle = LocalUiStyle.current == UiStyle.MIUIX
-
-    // Material 3 dialogs only (MIUIX uses inline WindowDropdown / WindowSpinner)
-    if (!isMiuixStyle) {
-        SingleChoiceDialog(
-            show = showUposDialog,
-            title = stringResource(R.string.dialog_title_upos),
-            items = uposEntries,
-            selectedIndex = uposValues.indexOf(config.targetHost).coerceAtLeast(0),
-            onSelect = { index ->
-                val newHost = uposValues[index]
-                onConfigChange(config.copy(targetHost = newHost))
-                showUposDialog = false
-            },
-            onDismiss = { showUposDialog = false }
-        )
-
-        McdnStrategyDialog(
-            show = showMcdnStrategyDialog,
-            currentStrategy = config.mcdnStrategy,
-            onSelect = { newStrategy ->
-                onConfigChange(config.copy(mcdnStrategy = newStrategy))
-                showMcdnStrategyDialog = false
-            },
-            onDismiss = { showMcdnStrategyDialog = false }
-        )
-
-        run {
-            val styles = UiStyle.entries
-            SingleChoiceDialog(
-                show = showStyleDialog,
-                title = stringResource(R.string.label_ui_style),
-                items = styles.map { stringResource(it.labelRes) },
-                selectedIndex = styles.indexOf(uiPreferences.style),
-                onSelect = { index ->
-                    onUiPreferencesChange(uiPreferences.copy(style = styles[index]))
-                    showStyleDialog = false
-                },
-                onDismiss = { showStyleDialog = false }
-            )
-        }
-
-        run {
-            val bottomBarStyles = BottomBarStyle.entries
-            SingleChoiceDialog(
-                show = showBottomBarStyleDialog,
-                title = stringResource(R.string.label_bottom_bar_style),
-                items = bottomBarStyles.map { stringResource(it.labelRes) },
-                selectedIndex = bottomBarStyles.indexOf(uiPreferences.bottomBarStyle),
-                onSelect = { index ->
-                    onUiPreferencesChange(uiPreferences.copy(bottomBarStyle = bottomBarStyles[index]))
-                    showBottomBarStyleDialog = false
-                },
-                onDismiss = { showBottomBarStyleDialog = false }
-            )
-        }
-
-        run {
-            val modes = UiThemeMode.entries
-            SingleChoiceDialog(
-                show = showThemeModeDialog,
-                title = stringResource(R.string.label_theme_mode),
-                items = modes.map { stringResource(it.labelRes) },
-                selectedIndex = modes.indexOf(uiPreferences.themeMode),
-                onSelect = { index ->
-                    onUiPreferencesChange(uiPreferences.copy(themeMode = modes[index]))
-                    showThemeModeDialog = false
-                },
-                onDismiss = { showThemeModeDialog = false }
-            )
-        }
-    }
-
-    // Dialog 1.5: Select MCDN Proxy Host
+    // Dialog: Select MCDN Proxy Host
     ProxyHostDialog(
         show = showProxyHostDialog,
         currentHost = config.proxyHost,
@@ -282,6 +160,7 @@ fun SettingsScreen(
         onDismiss = { showProxyHostDialog = false }
     )
 
+    // Dialog: Custom CDN Pool
     CustomCdnPoolDialog(
         show = showCustomCdnDialog,
         customPool = config.customCdnPool,
@@ -293,62 +172,39 @@ fun SettingsScreen(
         onDismiss = { showCustomCdnDialog = false }
     )
 
-    // Dialog 4: Confirm Clear
-    if (LocalUiStyle.current == UiStyle.MIUIX) {
-        WindowDialog(
-            show = showConfirmClearDialog,
-            title = stringResource(R.string.dialog_clear_title),
-            summary = stringResource(R.string.dialog_clear_message),
-            onDismissRequest = { showConfirmClearDialog = false }
+    // Dialog: Confirm Clear Stats
+    WindowDialog(
+        show = showConfirmClearDialog,
+        title = stringResource(R.string.dialog_clear_title),
+        summary = stringResource(R.string.dialog_clear_message),
+        onDismissRequest = { showConfirmClearDialog = false }
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                MiuixTextButton(
-                    text = stringResource(R.string.dialog_cancel),
-                    onClick = { showConfirmClearDialog = false },
-                    modifier = Modifier.weight(1f)
-                )
-                MiuixTextButton(
-                    text = stringResource(R.string.dialog_confirm),
-                    onClick = {
-                        onClearStats()
-                        showConfirmClearDialog = false
-                    },
-                    colors = MiuixButtonDefaults.textButtonColors(
-                        color = MiuixTheme.colorScheme.error,
-                        textColor = MiuixTheme.colorScheme.onError
-                    ),
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            MiuixTextButton(
+                text = stringResource(R.string.dialog_cancel),
+                onClick = { showConfirmClearDialog = false },
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+            )
+            MiuixTextButton(
+                text = stringResource(R.string.dialog_confirm),
+                onClick = {
+                    onClearStats()
+                    showConfirmClearDialog = false
+                },
+                colors = MiuixButtonDefaults.textButtonColors(
+                    color = MiuixTheme.colorScheme.error,
+                    textColor = MiuixTheme.colorScheme.onError
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+            )
         }
-    } else if (showConfirmClearDialog) {
-        AlertDialog(
-            onDismissRequest = { showConfirmClearDialog = false },
-            title = { Text(stringResource(R.string.dialog_clear_title)) },
-            text = { Text(stringResource(R.string.dialog_clear_message)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onClearStats()
-                        showConfirmClearDialog = false
-                    },
-                    colors = ButtonDefaults.textButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error
-                    )
-                ) {
-                    Text(stringResource(R.string.dialog_confirm), fontWeight = FontWeight.SemiBold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showConfirmClearDialog = false }) {
-                    Text(stringResource(R.string.dialog_cancel))
-                }
-            },
-            shape = MaterialTheme.shapes.extraLarge
-        )
     }
 
     AnimatedContent(
@@ -359,26 +215,16 @@ fun SettingsScreen(
                     targetContentEnter = fadeIn(snap()),
                     initialContentExit = fadeOut(snap())
                 )
-            } else if (isMiuixStyle) {
-                val hyperOsEasing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
-                val isDrillDown = targetState != SettingsSubPage.MAIN
-                if (isDrillDown) {
-                    slideInHorizontally(tween(320, easing = hyperOsEasing)) { it } togetherWith
-                        (slideOutHorizontally(tween(320, easing = hyperOsEasing)) { -it / 4 } +
-                            fadeOut(tween(240, easing = hyperOsEasing), targetAlpha = 0.72f))
-                } else {
-                    (slideInHorizontally(tween(300, easing = hyperOsEasing)) { -it / 4 } +
-                        fadeIn(tween(240, easing = hyperOsEasing), initialAlpha = 0.72f)) togetherWith
-                        slideOutHorizontally(tween(300, easing = hyperOsEasing)) { it }
-                }
             } else {
                 val isDrillDown = targetState != SettingsSubPage.MAIN
                 if (isDrillDown) {
-                    (slideInHorizontally(tween(260)) { it / 3 } + fadeIn(tween(220))) togetherWith
-                        (slideOutHorizontally(tween(260)) { -it / 6 } + fadeOut(tween(180)))
+                    slideInHorizontally(folmeSpring(0.9f, 0.35f)) { it } togetherWith
+                        (slideOutHorizontally(folmeSpring(0.9f, 0.35f)) { -it / 4 } +
+                            fadeOut(folmeSpring(1f, 0.25f), targetAlpha = 0.72f))
                 } else {
-                    (slideInHorizontally(tween(240)) { -it / 6 } + fadeIn(tween(220))) togetherWith
-                        (slideOutHorizontally(tween(240)) { it / 3 } + fadeOut(tween(180)))
+                    (slideInHorizontally(folmeSpring(0.9f, 0.32f)) { -it / 4 } +
+                        fadeIn(folmeSpring(1f, 0.25f), initialAlpha = 0.72f)) togetherWith
+                        slideOutHorizontally(folmeSpring(0.9f, 0.32f)) { it }
                 }
             }
         },
@@ -396,9 +242,6 @@ fun SettingsScreen(
             Modifier
         }
 
-        val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
-        val horizontalPadding = if (isMiuix) 0.dp else 14.dp
-
         Box(modifier = Modifier.fillMaxSize().then(predictiveModifier)) {
             when (subPage) {
                 SettingsSubPage.MAIN -> {
@@ -408,23 +251,13 @@ fun SettingsScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .then(if (isMiuix) Modifier else Modifier.padding(pagePadding))
                                 .acceleratorOverScrollVertical()
-                                .nestedScroll(pageScroll.nestedScrollConnection)
-                                .then(
-                                    if (bottomBarScrollConnection != null) {
-                                        Modifier.nestedScroll(bottomBarScrollConnection)
-                                    } else {
-                                        Modifier
-                                    }
-                                ),
+                                .nestedScroll(pageScroll.nestedScrollConnection),
                             contentPadding = PaddingValues(
-                                start = horizontalPadding,
-                                end = horizontalPadding,
-                                top = if (isMiuix) pagePadding.calculateTopPadding() + 4.dp else 8.dp,
+                                top = pagePadding.calculateTopPadding() + 4.dp,
                                 bottom = bottomContentPadding
                             ),
-                            verticalArrangement = if (isMiuix) Arrangement.Top else Arrangement.spacedBy(10.dp)
+                            verticalArrangement = Arrangement.Top
                         ) {
                             // Group 1: 核心路由与拦截策略
                             item(key = "header-core") {
@@ -437,28 +270,19 @@ fun SettingsScreen(
                                 PreferenceGroupCard(
                                     modifier = Modifier
                                         .widthIn(max = MaxSettingsContentWidth)
-                                        .then(if (isMiuix) Modifier.padding(bottom = 12.dp) else Modifier)
+                                        .padding(bottom = 12.dp)
                                 ) {
                                     PreferenceSwitchItem(
                                         title = stringResource(R.string.label_module_enabled),
                                         summary = stringResource(R.string.summary_module_enabled),
                                         checked = config.enabled,
-                                        onCheckedChange = { onConfigChange(config.copy(enabled = it)) },
-                                        icon = Icons.Outlined.Route
+                                        onCheckedChange = { onConfigChange(config.copy(enabled = it)) }
                                     )
 
-                                    PreferenceDivider()
-
-                                    val currentUposLabel = resolveUposDisplayName(
-                                        targetHost = config.targetHost,
-                                        uposEntries = uposEntries,
-                                        uposValues = uposValues
-                                    )
                                     val uposShortEntries = remember(uposEntries) {
                                         uposEntries.map { it.substringBefore(" - ").trim() }
                                     }
                                     val selectedUposIndex = uposValues.indexOf(config.targetHost).coerceAtLeast(0)
-
                                     val isAutoVodMode = BiliAcceleratorCore.normalizeSelectionMode(config.selectionMode) == "auto"
 
                                     PreferenceInlineDropdownItem(
@@ -470,19 +294,14 @@ fun SettingsScreen(
                                                 onConfigChange(config.copy(targetHost = uposValues[index]))
                                             }
                                         },
-                                        selectedValueDisplay = currentUposLabel,
-                                        onMaterialDialogClick = { showUposDialog = true },
                                         summary = when {
                                             !config.enabled -> requiresModuleEnabledSummary
                                             config.enableBtr -> stringResource(R.string.summary_upos_btr_format, config.targetHost)
                                             isAutoVodMode -> stringResource(R.string.summary_upos_auto_format, config.targetHost)
                                             else -> config.targetHost
                                         },
-                                        icon = Icons.Outlined.Dns,
                                         enabled = config.enabled
                                     )
-
-                                    PreferenceDivider()
 
                                     PreferenceSwitchItem(
                                         title = stringResource(R.string.label_auto_vod),
@@ -500,11 +319,8 @@ fun SettingsScreen(
                                                 )
                                             )
                                         },
-                                        icon = Icons.Outlined.Speed,
                                         enabled = config.enabled && !config.enableBtr
                                     )
-
-                                    PreferenceDivider()
 
                                     PreferenceSwitchItem(
                                         title = stringResource(R.string.label_force_upos),
@@ -515,7 +331,6 @@ fun SettingsScreen(
                                         },
                                         checked = config.forceUpos,
                                         onCheckedChange = { onConfigChange(config.copy(forceUpos = it)) },
-                                        icon = Icons.Outlined.SyncAlt,
                                         enabled = config.enabled && (config.enableBtr || !isAutoVodMode)
                                     )
                                 }
@@ -532,7 +347,7 @@ fun SettingsScreen(
                                 PreferenceGroupCard(
                                     modifier = Modifier
                                         .widthIn(max = MaxSettingsContentWidth)
-                                        .then(if (isMiuix) Modifier.padding(bottom = 12.dp) else Modifier)
+                                        .padding(bottom = 12.dp)
                                 ) {
                                     PreferenceSwitchItem(
                                         title = stringResource(R.string.label_enable_pcdn_block),
@@ -543,11 +358,8 @@ fun SettingsScreen(
                                         },
                                         checked = config.blockPcdn,
                                         onCheckedChange = { onConfigChange(config.copy(blockPcdn = it)) },
-                                        icon = Icons.Outlined.Security,
                                         enabled = config.enabled
                                     )
-
-                                    PreferenceDivider()
 
                                     // 1. MCDN 合并选项 -> 二级页面
                                     val currentProxyLabel = when (config.proxyHost) {
@@ -572,7 +384,6 @@ fun SettingsScreen(
                                         title = stringResource(R.string.label_mcdn_settings),
                                         summary = mcdnSummary,
                                         selectedValue = if (config.proxyMcdn) stateEnabledText else stateStoppedText,
-                                        icon = Icons.AutoMirrored.Outlined.AltRoute,
                                         onClick = {
                                             lastDrillDownSource = SettingsSubPage.MCDN
                                             currentSubPage = SettingsSubPage.MCDN
@@ -580,8 +391,6 @@ fun SettingsScreen(
                                         enabled = config.enabled,
                                         modifier = Modifier.focusRequester(mcdnRowFocusRequester)
                                     )
-
-                                    PreferenceDivider()
 
                                     // 2. BTR 合并选项 -> 二级页面
                                     val btrThreadDesc = if (config.btrAutoConcurrency) {
@@ -607,7 +416,6 @@ fun SettingsScreen(
                                         title = stringResource(R.string.label_btr_settings),
                                         summary = btrSummary,
                                         selectedValue = if (config.enableBtr) stateEnabledText else stateStoppedText,
-                                        icon = Icons.Outlined.Bolt,
                                         onClick = {
                                             lastDrillDownSource = SettingsSubPage.BTR
                                             currentSubPage = SettingsSubPage.BTR
@@ -615,8 +423,6 @@ fun SettingsScreen(
                                         enabled = config.enabled,
                                         modifier = Modifier.focusRequester(btrRowFocusRequester)
                                     )
-
-                                    PreferenceDivider()
 
                                     PreferenceSwitchItem(
                                         title = stringResource(R.string.label_rewrite_akamai),
@@ -627,11 +433,8 @@ fun SettingsScreen(
                                         },
                                         checked = config.rewriteAkamai,
                                         onCheckedChange = { onConfigChange(config.copy(rewriteAkamai = it)) },
-                                        icon = Icons.Outlined.Public,
                                         enabled = config.enabled && config.enableBtr
                                     )
-
-                                    PreferenceDivider()
 
                                     PreferenceSwitchItem(
                                         title = stringResource(R.string.label_port_heuristic),
@@ -642,11 +445,8 @@ fun SettingsScreen(
                                         },
                                         checked = config.portHeuristic,
                                         onCheckedChange = { onConfigChange(config.copy(portHeuristic = it)) },
-                                        icon = Icons.Outlined.Policy,
                                         enabled = config.enabled
                                     )
-
-                                    PreferenceDivider()
 
                                     PreferenceSwitchItem(
                                         title = stringResource(R.string.label_enable_moss),
@@ -657,7 +457,6 @@ fun SettingsScreen(
                                         },
                                         checked = config.enableMossHook,
                                         onCheckedChange = { onConfigChange(config.copy(enableMossHook = it)) },
-                                        icon = Icons.Outlined.Science,
                                         enabled = config.enabled && config.blockPcdn
                                     )
                                 }
@@ -674,28 +473,24 @@ fun SettingsScreen(
                                 PreferenceGroupCard(
                                     modifier = Modifier
                                         .widthIn(max = MaxSettingsContentWidth)
-                                        .then(if (isMiuix) Modifier.padding(bottom = 12.dp) else Modifier)
+                                        .padding(bottom = 12.dp)
                                 ) {
                                     PreferenceActionItem(
                                         title = stringResource(R.string.btn_export_diag),
                                         summary = stringResource(R.string.summary_export_diag),
-                                        icon = Icons.Outlined.ContentCopy,
                                         onClick = onExportDiagnostic
                                     )
-
-                                    PreferenceDivider()
 
                                     PreferenceActionItem(
                                         title = stringResource(R.string.btn_clear_stats),
                                         summary = stringResource(R.string.summary_clear_stats),
-                                        icon = Icons.Outlined.Delete,
-                                        tintColor = if (isMiuix) MiuixTheme.colorScheme.error else MaterialTheme.colorScheme.error,
+                                        tintColor = MiuixTheme.colorScheme.error,
                                         onClick = { showConfirmClearDialog = true }
                                     )
                                 }
                             }
 
-                            // Group 4: 界面风格与外观
+                            // Group 4: 界面与外观
                             item(key = "header-ui") {
                                 PreferenceGroupTitle(
                                     title = stringResource(R.string.group_ui_appearance),
@@ -703,75 +498,9 @@ fun SettingsScreen(
                                 )
                             }
                             item(key = "card-ui") {
-                                val bottomBarSelectedLabel = when (uiPreferences.bottomBarStyle) {
-                                    BottomBarStyle.FOLLOW_STYLE -> {
-                                        val resolved = if (resolveUseFloatingBottomBar(uiPreferences.style, uiPreferences.bottomBarStyle)) {
-                                            stringResource(R.string.bottom_bar_short_floating)
-                                        } else {
-                                            stringResource(R.string.bottom_bar_short_docked)
-                                        }
-                                        stringResource(R.string.bottom_bar_follow_format, resolved)
-                                    }
-                                    BottomBarStyle.FLOATING, BottomBarStyle.DOCKED -> stringResource(uiPreferences.bottomBarStyle.labelRes)
-                                }
                                 PreferenceGroupCard(
                                     modifier = Modifier.widthIn(max = MaxSettingsContentWidth)
                                 ) {
-                                    val uiStyles = UiStyle.entries
-                                    val uiStyleLabels = uiStyles.map { stringResource(it.labelRes) }
-                                    PreferenceInlineDropdownItem(
-                                        title = stringResource(R.string.label_ui_style),
-                                        items = uiStyleLabels,
-                                        selectedIndex = uiStyles.indexOf(uiPreferences.style).coerceAtLeast(0),
-                                        onSelectedIndexChange = { index ->
-                                            onUiPreferencesChange(uiPreferences.copy(style = uiStyles[index]))
-                                        },
-                                        selectedValueDisplay = stringResource(uiPreferences.style.labelRes),
-                                        onMaterialDialogClick = { showStyleDialog = true },
-                                        summary = stringResource(R.string.summary_ui_style),
-                                        icon = Icons.Outlined.Palette
-                                    )
-
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                        val supportsDynamicForStyle = uiPreferences.style != UiStyle.MIUIX
-
-                                        PreferenceDivider()
-
-                                        PreferenceSwitchItem(
-                                            title = stringResource(R.string.label_dynamic_color),
-                                            summary = if (supportsDynamicForStyle) {
-                                                stringResource(R.string.summary_dynamic_color)
-                                            } else {
-                                                stringResource(R.string.summary_dynamic_color_requires_m3)
-                                            },
-                                            checked = uiPreferences.dynamicColor,
-                                            onCheckedChange = { enabled ->
-                                                onUiPreferencesChange(uiPreferences.copy(dynamicColor = enabled))
-                                            },
-                                            icon = Icons.Outlined.ColorLens,
-                                            enabled = supportsDynamicForStyle
-                                        )
-                                    }
-
-                                    PreferenceDivider()
-
-                                    val bottomBarStyles = BottomBarStyle.entries
-                                    val bottomBarStyleLabels = bottomBarStyles.map { stringResource(it.labelRes) }
-                                    PreferenceInlineDropdownItem(
-                                        title = stringResource(R.string.label_bottom_bar_style),
-                                        items = bottomBarStyleLabels,
-                                        selectedIndex = bottomBarStyles.indexOf(uiPreferences.bottomBarStyle).coerceAtLeast(0),
-                                        onSelectedIndexChange = { index ->
-                                            onUiPreferencesChange(uiPreferences.copy(bottomBarStyle = bottomBarStyles[index]))
-                                        },
-                                        selectedValueDisplay = bottomBarSelectedLabel,
-                                        onMaterialDialogClick = { showBottomBarStyleDialog = true },
-                                        summary = stringResource(R.string.summary_bottom_bar_style),
-                                        icon = Icons.Outlined.ViewAgenda
-                                    )
-
-                                    PreferenceDivider()
-
                                     val themeModes = UiThemeMode.entries
                                     val themeModeLabels = themeModes.map { stringResource(it.labelRes) }
                                     PreferenceInlineDropdownItem(
@@ -781,10 +510,7 @@ fun SettingsScreen(
                                         onSelectedIndexChange = { index ->
                                             onUiPreferencesChange(uiPreferences.copy(themeMode = themeModes[index]))
                                         },
-                                        selectedValueDisplay = stringResource(uiPreferences.themeMode.labelRes),
-                                        onMaterialDialogClick = { showThemeModeDialog = true },
-                                        summary = stringResource(R.string.summary_theme_mode),
-                                        icon = Icons.Outlined.DarkMode
+                                        summary = stringResource(R.string.summary_theme_mode)
                                     )
                                 }
                             }
@@ -795,25 +521,16 @@ fun SettingsScreen(
                 SettingsSubPage.MCDN -> {
                     AcceleratorPage(
                         title = stringResource(R.string.label_mcdn_settings),
-                        useCompactTopBar = true,
                         navigationIcon = {
                             AcceleratorIconButton(
                                 onClick = { currentSubPage = SettingsSubPage.MAIN },
-                                modifier = if (isMiuix) Modifier.padding(start = 18.dp) else Modifier
+                                modifier = Modifier.padding(start = 18.dp)
                             ) {
-                                if (isMiuix) {
-                                    MiuixIcon(
-                                        imageVector = MiuixIcons.Regular.Back,
-                                        contentDescription = stringResource(R.string.action_back_to_settings),
-                                        tint = MiuixTheme.colorScheme.onSurface
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                        contentDescription = stringResource(R.string.action_back_to_settings),
-                                        tint = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
+                                MiuixIcon(
+                                    imageVector = MiuixIcons.Regular.Back,
+                                    contentDescription = stringResource(R.string.action_back_to_settings),
+                                    tint = MiuixTheme.colorScheme.onSurface
+                                )
                             }
                         }
                     ) { pagePadding, pageScroll ->
@@ -822,16 +539,13 @@ fun SettingsScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .then(if (isMiuix) Modifier else Modifier.padding(pagePadding))
                                 .acceleratorOverScrollVertical()
                                 .nestedScroll(pageScroll.nestedScrollConnection),
                             contentPadding = PaddingValues(
-                                start = horizontalPadding,
-                                end = horizontalPadding,
-                                top = if (isMiuix) pagePadding.calculateTopPadding() + 4.dp else 8.dp,
+                                top = pagePadding.calculateTopPadding() + 4.dp,
                                 bottom = bottomContentPadding
                             ),
-                            verticalArrangement = if (isMiuix) Arrangement.Top else Arrangement.spacedBy(10.dp)
+                            verticalArrangement = Arrangement.Top
                         ) {
                             item(key = "header-mcdn-relay") {
                                 PreferenceGroupTitle(
@@ -852,11 +566,8 @@ fun SettingsScreen(
                                         },
                                         checked = config.proxyMcdn,
                                         onCheckedChange = { onConfigChange(config.copy(proxyMcdn = it)) },
-                                        icon = Icons.AutoMirrored.Outlined.AltRoute,
                                         enabled = config.enabled
                                     )
-
-                                    PreferenceDivider()
 
                                     val currentProxyLabel = when (config.proxyHost) {
                                         "proxy-tf-all-ws.bilivideo.com" -> stringResource(R.string.proxy_short_ws)
@@ -873,12 +584,9 @@ fun SettingsScreen(
                                             else -> stringResource(R.string.summary_proxy_host_format, config.proxyHost)
                                         },
                                         selectedValue = currentProxyLabel,
-                                        icon = Icons.Outlined.Dns,
                                         onClick = { showProxyHostDialog = true },
                                         enabled = config.enabled && config.proxyMcdn
                                     )
-
-                                    PreferenceDivider()
 
                                     val normalizedStrategy = BiliAcceleratorCore.normalizeMcdnStrategy(config.mcdnStrategy)
                                     val strategyKeys = remember { listOf("proxy-all", "proxy-v1") }
@@ -900,11 +608,6 @@ fun SettingsScreen(
                                         "proxy-v1" -> stringResource(R.string.mcdn_strategy_v1_full)
                                         else -> normalizedStrategy
                                     }
-                                    val currentMcdnStrategyShort = when (normalizedStrategy) {
-                                        "proxy-all" -> stringResource(R.string.mcdn_strategy_all_short)
-                                        "proxy-v1" -> stringResource(R.string.mcdn_strategy_v1_short)
-                                        else -> normalizedStrategy
-                                    }
 
                                     PreferenceSpinnerItem(
                                         title = stringResource(R.string.label_mcdn_strategy),
@@ -915,14 +618,11 @@ fun SettingsScreen(
                                                 onConfigChange(config.copy(mcdnStrategy = strategyKeys[index]))
                                             }
                                         },
-                                        selectedValueDisplay = currentMcdnStrategyShort,
-                                        onMaterialDialogClick = { showMcdnStrategyDialog = true },
                                         summary = when {
                                             !config.enabled -> requiresModuleEnabledSummary
                                             !config.proxyMcdn -> requiresMcdnProxySummary
                                             else -> stringResource(R.string.summary_mcdn_strategy_format, currentMcdnStrategyFull)
                                         },
-                                        icon = Icons.Outlined.Tune,
                                         enabled = config.enabled && config.proxyMcdn
                                     )
                                 }
@@ -934,25 +634,16 @@ fun SettingsScreen(
                 SettingsSubPage.BTR -> {
                     AcceleratorPage(
                         title = stringResource(R.string.label_btr_settings),
-                        useCompactTopBar = true,
                         navigationIcon = {
                             AcceleratorIconButton(
                                 onClick = { currentSubPage = SettingsSubPage.MAIN },
-                                modifier = if (isMiuix) Modifier.padding(start = 18.dp) else Modifier
+                                modifier = Modifier.padding(start = 18.dp)
                             ) {
-                                if (isMiuix) {
-                                    MiuixIcon(
-                                        imageVector = MiuixIcons.Regular.Back,
-                                        contentDescription = stringResource(R.string.action_back_to_settings),
-                                        tint = MiuixTheme.colorScheme.onSurface
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                        contentDescription = stringResource(R.string.action_back_to_settings),
-                                        tint = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
+                                MiuixIcon(
+                                    imageVector = MiuixIcons.Regular.Back,
+                                    contentDescription = stringResource(R.string.action_back_to_settings),
+                                    tint = MiuixTheme.colorScheme.onSurface
+                                )
                             }
                         }
                     ) { pagePadding, pageScroll ->
@@ -962,16 +653,13 @@ fun SettingsScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .then(if (isMiuix) Modifier else Modifier.padding(pagePadding))
                                 .acceleratorOverScrollVertical()
                                 .nestedScroll(pageScroll.nestedScrollConnection),
                             contentPadding = PaddingValues(
-                                start = horizontalPadding,
-                                end = horizontalPadding,
-                                top = if (isMiuix) pagePadding.calculateTopPadding() + 4.dp else 8.dp,
+                                top = pagePadding.calculateTopPadding() + 4.dp,
                                 bottom = bottomContentPadding
                             ),
-                            verticalArrangement = if (isMiuix) Arrangement.Top else Arrangement.spacedBy(10.dp)
+                            verticalArrangement = Arrangement.Top
                         ) {
                             item(key = "header-btr-main") {
                                 PreferenceGroupTitle(
@@ -983,7 +671,7 @@ fun SettingsScreen(
                                 PreferenceGroupCard(
                                     modifier = Modifier
                                         .widthIn(max = MaxSettingsContentWidth)
-                                        .then(if (isMiuix) Modifier.padding(bottom = 12.dp) else Modifier)
+                                        .padding(bottom = 12.dp)
                                 ) {
                                     PreferenceSwitchItem(
                                         title = stringResource(R.string.label_btr_enable),
@@ -997,8 +685,6 @@ fun SettingsScreen(
                                         enabled = config.enabled
                                     )
 
-                                    PreferenceDivider()
-
                                     PreferenceSwitchItem(
                                         title = stringResource(R.string.label_btr_auto_concurrency),
                                         summary = when {
@@ -1010,8 +696,6 @@ fun SettingsScreen(
                                         onCheckedChange = { onConfigChange(config.copy(btrAutoConcurrency = it)) },
                                         enabled = btrSubEnabled
                                     )
-
-                                    PreferenceDivider()
 
                                     var sliderConcurrency by remember(config.btrConcurrency) {
                                         mutableIntStateOf(config.btrConcurrency.coerceIn(2, 16))
@@ -1050,8 +734,6 @@ fun SettingsScreen(
                                         enabled = btrSubEnabled
                                     )
 
-                                    PreferenceDivider()
-
                                     var sliderPoolSize by remember(config.btrCdnPoolSize) {
                                         mutableIntStateOf(config.btrCdnPoolSize.coerceIn(1, 32))
                                     }
@@ -1086,8 +768,6 @@ fun SettingsScreen(
                                         enabled = btrSubEnabled
                                     )
 
-                                    PreferenceDivider()
-
                                     PreferenceActionItem(
                                         title = stringResource(R.string.label_custom_cdn_pool),
                                         summary = when {
@@ -1100,8 +780,6 @@ fun SettingsScreen(
                                         enabled = btrSubEnabled
                                     )
 
-                                    PreferenceDivider()
-
                                     PreferenceSwitchItem(
                                         title = stringResource(R.string.label_btr_auto_chunk),
                                         summary = when {
@@ -1113,8 +791,6 @@ fun SettingsScreen(
                                         onCheckedChange = { onConfigChange(config.copy(btrAutoChunkSize = it)) },
                                         enabled = btrSubEnabled
                                     )
-
-                                    PreferenceDivider()
 
                                     val chunkOptions = listOf(256, 512, 1024, 2048)
                                     var sliderChunkIdx by remember(config.btrChunkSizeKb) {
@@ -1185,8 +861,6 @@ fun SettingsScreen(
                                         enabled = btrSubEnabled
                                     )
 
-                                    PreferenceDivider()
-
                                     PreferenceSwitchItem(
                                         title = stringResource(R.string.label_btr_live),
                                         summary = when {
@@ -1209,64 +883,6 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SingleChoiceDialog(
-    show: Boolean,
-    title: String,
-    items: List<String>,
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit,
-    onDismiss: () -> Unit
-) {
-    if (!show) return
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .selectableGroup()
-            ) {
-                items.forEachIndexed { index, text ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .selectable(
-                                selected = (index == selectedIndex),
-                                role = Role.RadioButton,
-                                onClick = { onSelect(index) }
-                            )
-                            .padding(vertical = 10.dp, horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(
-                            selected = (index == selectedIndex),
-                            onClick = null
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = text,
-                            style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.padding(start = 8.dp)
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {},
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.dialog_cancel))
-            }
-        },
-        shape = MaterialTheme.shapes.extraLarge
-    )
-}
-
-@Composable
 private fun CustomCdnPoolDialog(
     show: Boolean,
     customPool: List<String>,
@@ -1274,9 +890,6 @@ private fun CustomCdnPoolDialog(
     onSave: (List<String>) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
-    if (!show && !isMiuix) return
-
     var textValue by rememberSaveable {
         mutableStateOf(customPool.joinToString("\n"))
     }
@@ -1310,153 +923,80 @@ private fun CustomCdnPoolDialog(
         onSave(hosts)
     }
 
-    if (isMiuix) {
-        WindowDialog(
-            show = show,
-            title = stringResource(R.string.label_custom_cdn_pool),
-            summary = stringResource(R.string.custom_cdn_helper),
-            onDismissRequest = onDismiss
+    WindowDialog(
+        show = show,
+        title = stringResource(R.string.label_custom_cdn_pool),
+        summary = stringResource(R.string.custom_cdn_helper),
+        onDismissRequest = onDismiss
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                MiuixTextField(
-                    value = textValue,
-                    onValueChange = {
-                        textValue = it
-                        validationError = null
-                    },
-                    label = stringResource(R.string.custom_cdn_placeholder),
-                    useLabelAsPlaceholder = true,
-                    borderColor = if (validationError != null) {
-                        MiuixTheme.colorScheme.error
-                    } else {
-                        MiuixTheme.colorScheme.primary
-                    },
-                    textStyle = MiuixTheme.textStyles.body2.copy(
-                        fontFamily = FontFamily.Monospace
-                    ),
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.None,
-                        autoCorrectEnabled = false,
-                        keyboardType = KeyboardType.Uri,
-                        imeAction = ImeAction.Default
-                    ),
-                    minLines = 4,
-                    maxLines = 8,
-                    modifier = Modifier.fillMaxWidth()
+            MiuixTextField(
+                value = textValue,
+                onValueChange = {
+                    textValue = it
+                    validationError = null
+                },
+                label = stringResource(R.string.custom_cdn_placeholder),
+                useLabelAsPlaceholder = true,
+                borderColor = if (validationError != null) {
+                    MiuixTheme.colorScheme.error
+                } else {
+                    MiuixTheme.colorScheme.primary
+                },
+                textStyle = MiuixTheme.textStyles.body2.copy(
+                    fontFamily = FontFamily.Monospace
+                ),
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.None,
+                    autoCorrectEnabled = false,
+                    keyboardType = KeyboardType.Uri,
+                    imeAction = ImeAction.Default
+                ),
+                minLines = 4,
+                maxLines = 8,
+                modifier = Modifier.fillMaxWidth()
+            )
+            validationError?.let { err ->
+                MiuixText(
+                    text = err,
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.error
                 )
-                validationError?.let { err ->
-                    MiuixText(
-                        text = err,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.error
-                    )
-                }
-                if (customPool.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
-                    ) {
-                        MiuixText(
-                            text = stringResource(R.string.action_restore_default),
-                            style = MiuixTheme.textStyles.body2,
-                            fontWeight = FontWeight.Medium,
-                            color = MiuixTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .clip(miuixShape(8.dp))
-                                .clickable(role = Role.Button, onClick = { onSave(emptyList()) })
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    MiuixTextButton(
-                        text = stringResource(R.string.dialog_cancel),
-                        onClick = onDismiss,
-                        modifier = Modifier.weight(1f)
-                    )
-                    MiuixTextButton(
-                        text = stringResource(R.string.dialog_save),
-                        onClick = { validateAndSave() },
-                        colors = MiuixButtonDefaults.textButtonColorsPrimary(),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+            }
+            if (customPool.isNotEmpty()) {
+                MiuixTextButton(
+                    text = stringResource(R.string.action_restore_default),
+                    onClick = { onSave(emptyList()) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                MiuixTextButton(
+                    text = stringResource(R.string.dialog_cancel),
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                )
+                MiuixTextButton(
+                    text = stringResource(R.string.dialog_save),
+                    onClick = { validateAndSave() },
+                    colors = MiuixButtonDefaults.textButtonColorsPrimary(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                )
             }
         }
-        return
     }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.label_custom_cdn_pool)) },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.custom_cdn_helper),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                OutlinedTextField(
-                    value = textValue,
-                    onValueChange = {
-                        textValue = it
-                        validationError = null
-                    },
-                    label = { Text(stringResource(R.string.custom_cdn_label)) },
-                    isError = validationError != null,
-                    supportingText = validationError?.let { err -> { Text(err) } },
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                        fontFamily = FontFamily.Monospace
-                    ),
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.None,
-                        autoCorrectEnabled = false,
-                        keyboardType = KeyboardType.Uri,
-                        imeAction = ImeAction.Default
-                    ),
-                    minLines = 4,
-                    maxLines = 8,
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = {
-                        Text(
-                            text = stringResource(R.string.custom_cdn_placeholder),
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                )
-                if (customPool.isNotEmpty()) {
-                    OutlinedButton(
-                        onClick = { onSave(emptyList()) },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(stringResource(R.string.action_restore_default))
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { validateAndSave() }) {
-                Text(stringResource(R.string.dialog_save))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.dialog_cancel))
-            }
-        },
-        shape = MaterialTheme.shapes.extraLarge
-    )
 }
 
 @Composable
@@ -1466,9 +1006,6 @@ private fun ProxyHostDialog(
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
-    if (!show && !isMiuix) return
-
     val presets = listOf(
         "proxy-tf-all-ws.bilivideo.com" to stringResource(R.string.proxy_preset_ws),
         "proxy-tf-all-tx.bilivideo.com" to stringResource(R.string.proxy_preset_tx),
@@ -1517,186 +1054,58 @@ private fun ProxyHostDialog(
         onSelect(chosenHost)
     }
 
-    if (isMiuix) {
-        val radioShape = miuixShape(12.dp)
-        WindowDialog(
-            show = show,
-            title = stringResource(R.string.label_proxy_host),
-            onDismissRequest = onDismiss
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 360.dp)
-                        .verticalScroll(rememberScrollState())
-                ) {
-                    Column(modifier = Modifier.selectableGroup()) {
-                        presets.forEachIndexed { index, (host, label) ->
-                            SuperRadioButton(
-                                title = label,
-                                summary = host,
-                                selected = selectedPresetIndex == index,
-                                onClick = {
-                                    selectedPresetIndex = index
-                                    validationError = null
-                                },
-                                insideMargin = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                                modifier = Modifier.clip(radioShape)
-                            )
-                        }
-                        SuperRadioButton(
-                            title = stringResource(R.string.proxy_custom_option),
-                            selected = selectedPresetIndex == presets.size,
-                            onClick = { selectedPresetIndex = presets.size },
-                            insideMargin = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                            modifier = Modifier.clip(radioShape)
-                        )
-                    }
-
-                    if (selectedPresetIndex == presets.size) {
-                        Spacer(Modifier.height(8.dp))
-                        MiuixTextField(
-                            value = customHost,
-                            onValueChange = {
-                                customHost = it
-                                validationError = null
-                            },
-                            label = stringResource(R.string.proxy_custom_placeholder),
-                            useLabelAsPlaceholder = true,
-                            borderColor = if (validationError != null) {
-                                MiuixTheme.colorScheme.error
-                            } else {
-                                MiuixTheme.colorScheme.primary
-                            },
-                            textStyle = MiuixTheme.textStyles.body2.copy(
-                                fontFamily = FontFamily.Monospace
-                            ),
-                            keyboardOptions = KeyboardOptions(
-                                capitalization = KeyboardCapitalization.None,
-                                autoCorrectEnabled = false,
-                                keyboardType = KeyboardType.Uri,
-                                imeAction = ImeAction.Done
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onDone = { submitSelection() }
-                            ),
-                            singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .focusRequester(customInputFocusRequester)
-                        )
-                        validationError?.let { err ->
-                            Spacer(Modifier.height(6.dp))
-                            MiuixText(
-                                text = err,
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.error
-                            )
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(16.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    MiuixTextButton(
-                        text = stringResource(R.string.dialog_cancel),
-                        onClick = onDismiss,
-                        modifier = Modifier.weight(1f)
-                    )
-                    MiuixTextButton(
-                        text = stringResource(R.string.dialog_ok),
-                        onClick = { submitSelection() },
-                        colors = MiuixButtonDefaults.textButtonColorsPrimary(),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
-        return
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.label_proxy_host)) },
-        text = {
+    val radioShape = miuixShape(12.dp)
+    WindowDialog(
+        show = show,
+        title = stringResource(R.string.label_proxy_host),
+        onDismissRequest = onDismiss
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(max = 360.dp)
                     .verticalScroll(rememberScrollState())
             ) {
                 Column(modifier = Modifier.selectableGroup()) {
                     presets.forEachIndexed { index, (host, label) ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .selectable(
-                                    selected = (selectedPresetIndex == index),
-                                    role = Role.RadioButton,
-                                    onClick = {
-                                        selectedPresetIndex = index
-                                        validationError = null
-                                    }
-                                )
-                                .padding(vertical = 10.dp, horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = (selectedPresetIndex == index),
-                                onClick = null
-                            )
-                            Column(modifier = Modifier.padding(start = 8.dp)) {
-                                Text(text = label, style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    text = host,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontFamily = FontFamily.Monospace
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .selectable(
-                                selected = (selectedPresetIndex == presets.size),
-                                role = Role.RadioButton,
-                                onClick = { selectedPresetIndex = presets.size }
-                            )
-                            .padding(vertical = 10.dp, horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(
-                            selected = (selectedPresetIndex == presets.size),
-                            onClick = null
-                        )
-                        Text(
-                            text = stringResource(R.string.proxy_custom_option),
-                            style = MaterialTheme.typography.titleSmall,
-                            modifier = Modifier.padding(start = 8.dp)
+                        SuperRadioButton(
+                            title = label,
+                            summary = host,
+                            selected = selectedPresetIndex == index,
+                            onClick = {
+                                selectedPresetIndex = index
+                                validationError = null
+                            },
+                            insideMargin = PaddingValues(horizontal = 0.dp, vertical = 12.dp),
+                            modifier = Modifier.clip(radioShape)
                         )
                     }
+                    SuperRadioButton(
+                        title = stringResource(R.string.proxy_custom_option),
+                        selected = selectedPresetIndex == presets.size,
+                        onClick = { selectedPresetIndex = presets.size },
+                        insideMargin = PaddingValues(horizontal = 0.dp, vertical = 12.dp),
+                        modifier = Modifier.clip(radioShape)
+                    )
                 }
 
                 if (selectedPresetIndex == presets.size) {
-                    OutlinedTextField(
+                    Spacer(Modifier.height(8.dp))
+                    MiuixTextField(
                         value = customHost,
                         onValueChange = {
                             customHost = it
                             validationError = null
                         },
-                        label = { Text(stringResource(R.string.proxy_custom_label)) },
-                        isError = validationError != null,
-                        supportingText = validationError?.let { err -> { Text(err) } },
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                        label = stringResource(R.string.proxy_custom_placeholder),
+                        useLabelAsPlaceholder = true,
+                        borderColor = if (validationError != null) {
+                            MiuixTheme.colorScheme.error
+                        } else {
+                            MiuixTheme.colorScheme.primary
+                        },
+                        textStyle = MiuixTheme.textStyles.body2.copy(
                             fontFamily = FontFamily.Monospace
                         ),
                         keyboardOptions = KeyboardOptions(
@@ -1708,101 +1117,43 @@ private fun ProxyHostDialog(
                         keyboardActions = KeyboardActions(
                             onDone = { submitSelection() }
                         ),
+                        singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
                             .focusRequester(customInputFocusRequester)
-                            .padding(horizontal = 4.dp, vertical = 6.dp),
-                        placeholder = {
-                            Text(
-                                text = stringResource(R.string.proxy_custom_placeholder),
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        },
-                        singleLine = true
                     )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { submitSelection() }) {
-                Text(stringResource(R.string.dialog_ok))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.dialog_cancel))
-            }
-        },
-        shape = MaterialTheme.shapes.extraLarge
-    )
-}
-
-@Composable
-private fun McdnStrategyDialog(
-    show: Boolean,
-    currentStrategy: String,
-    onSelect: (String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    if (!show) return
-
-    val normalizedStrategy = BiliAcceleratorCore.normalizeMcdnStrategy(currentStrategy)
-    val strategies = listOf(
-        "proxy-all" to (stringResource(R.string.mcdn_strategy_all_title) to stringResource(R.string.mcdn_strategy_all_desc)),
-        "proxy-v1" to (stringResource(R.string.mcdn_strategy_v1_title) to stringResource(R.string.mcdn_strategy_v1_desc))
-    )
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.label_mcdn_strategy)) },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .selectableGroup()
-            ) {
-                strategies.forEach { (key, info) ->
-                    val (label, desc) = info
-                    val isSelected = key.equals(normalizedStrategy, ignoreCase = true)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .selectable(
-                                selected = isSelected,
-                                role = Role.RadioButton,
-                                onClick = { onSelect(key) }
-                            )
-                            .padding(vertical = 10.dp, horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(
-                            selected = isSelected,
-                            onClick = null
+                    validationError?.let { err ->
+                        Spacer(Modifier.height(6.dp))
+                        MiuixText(
+                            text = err,
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = MiuixTheme.colorScheme.error
                         )
-                        Column(modifier = Modifier.padding(start = 8.dp)) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = desc,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
                     }
                 }
             }
-        },
-        confirmButton = {},
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.dialog_cancel))
+
+            Spacer(Modifier.height(16.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                MiuixTextButton(
+                    text = stringResource(R.string.dialog_cancel),
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                )
+                MiuixTextButton(
+                    text = stringResource(R.string.dialog_ok),
+                    onClick = { submitSelection() },
+                    colors = MiuixButtonDefaults.textButtonColorsPrimary(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                )
             }
-        },
-        shape = MaterialTheme.shapes.extraLarge
-    )
+        }
+    }
 }

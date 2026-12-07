@@ -13,18 +13,10 @@
     <string name="state_stopped">已停用</string>
     <string name="state_copied">已复制</string>
 
-    <!-- Theme & UI Style Options -->
+    <!-- Theme Options -->
     <string name="theme_mode_system">跟随系统</string>
     <string name="theme_mode_light">浅色模式</string>
     <string name="theme_mode_dark">深色模式</string>
-    <string name="ui_style_miuix">MIUIX</string>
-    <string name="ui_style_material3">Material 3</string>
-    <string name="bottom_bar_follow_style">跟随界面风格</string>
-    <string name="bottom_bar_floating">悬浮底栏</string>
-    <string name="bottom_bar_docked">固定底栏</string>
-    <string name="bottom_bar_short_floating">悬浮</string>
-    <string name="bottom_bar_short_docked">固定</string>
-    <string name="bottom_bar_follow_format">跟随 (%1$s)</string>
 
     <!-- Dashboard -->
     <string name="stat_total_rewrites">总重定向次数</string>
@@ -119,7 +111,6 @@
     <string name="summary_module_enabled">控制全局 Hook 重定向与加速核心</string>
     <string name="summary_requires_module_enabled">需先开启“启用视频加速与防卡顿”后可用</string>
     <string name="label_target_host">首选 UPOS 镜像</string>
-    <string name="dialog_title_upos">首选 UPOS 调度镜像</string>
     <string name="summary_upos_btr_format">%1$s · BTR 模式下按实测吞吐择优</string>
     <string name="summary_upos_auto_format">%1$s · 卡顿时自动竞速切源</string>
     <string name="label_auto_vod">非 BTR 智能点播路由与卡顿恢复</string>
@@ -146,13 +137,6 @@
     <string name="summary_export_diag">一键导出系统环境、配置与 Hook 挂载报告</string>
     <string name="btn_clear_stats">清空统计数据</string>
     <string name="summary_clear_stats">重置总重定向、拦截及已规避节点记录</string>
-    <string name="label_ui_style">界面渲染风格</string>
-    <string name="summary_ui_style">支持 MIUIX 与 Material 3 实时切换</string>
-    <string name="label_dynamic_color">莫奈动态取色</string>
-    <string name="summary_dynamic_color">从系统壁纸提取动态配色（Material You），关闭则使用静态品牌配色</string>
-    <string name="summary_dynamic_color_requires_m3">切换至 Material 3 风格后生效</string>
-    <string name="label_bottom_bar_style">底栏显示样式</string>
-    <string name="summary_bottom_bar_style">支持悬浮底栏、固定底栏或跟随界面风格自动切换</string>
     <string name="label_theme_mode">主题外观模式</string>
     <string name="summary_theme_mode">选择浅色、深色或随系统自动切换</string>
 
@@ -172,7 +156,6 @@
     <string name="proxy_short_tx">腾讯云</string>
     <string name="proxy_short_hw">华为云</string>
     <string name="proxy_custom_option">自定义中继域名</string>
-    <string name="proxy_custom_label">中继服务器域名</string>
     <string name="proxy_custom_placeholder">例: proxy-tf-all-ws.bilivideo.com</string>
     <string name="proxy_custom_error">请输入有效的 B 站官方中继域名（如 proxy-tf-all-ws.bilivideo.com）</string>
     <string name="mcdn_strategy_all_short">中继全部</string>
@@ -210,7 +193,6 @@
     <string name="summary_custom_cdn_empty">未自定义 (使用系统默认 CDN 节点池)</string>
     <string name="summary_custom_cdn_count_format">已配置 %1$d 个自定义节点</string>
     <string name="custom_cdn_helper">每行填写一个 B 站官方 CDN 域名（.bilivideo.com/.cn/.net）。留空则自动使用官方推荐的默认骨干 CDN 节点池。</string>
-    <string name="custom_cdn_label">CDN 域名列表（每行一个）</string>
     <string name="custom_cdn_placeholder">例:\nupos-sz-mirrorcos.bilivideo.com\nupos-sz-mirrorali.bilivideo.com</string>
     <string name="custom_cdn_error_format">包含无效或非官方 CDN 域名：%1$s%2$s</string>
     <string name="custom_cdn_error_more_format"> 等 %1$d 项</string>

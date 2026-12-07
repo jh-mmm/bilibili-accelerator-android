@@ -171,17 +171,8 @@ class MainActivity : ComponentActivity() {
                     },
                     uiPreferences = uiPreferences,
                     onUiPreferencesChange = { newPrefs ->
-                        if (newPrefs.style != uiPreferences.style) {
-                            uiPreferencesStore.updateStyle(newPrefs.style)
-                        }
                         if (newPrefs.themeMode != uiPreferences.themeMode) {
                             uiPreferencesStore.updateThemeMode(newPrefs.themeMode)
-                        }
-                        if (newPrefs.bottomBarStyle != uiPreferences.bottomBarStyle) {
-                            uiPreferencesStore.updateBottomBarStyle(newPrefs.bottomBarStyle)
-                        }
-                        if (newPrefs.dynamicColor != uiPreferences.dynamicColor) {
-                            uiPreferencesStore.updateDynamicColor(newPrefs.dynamicColor)
                         }
                     },
                     onClearStats = {
