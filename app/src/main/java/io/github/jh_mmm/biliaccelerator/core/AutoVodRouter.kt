@@ -1,5 +1,6 @@
 package io.github.jh_mmm.biliaccelerator.core
 
+import androidx.annotation.VisibleForTesting
 import com.google.gson.Gson
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
@@ -1045,27 +1046,33 @@ object AutoVodRouter {
         rangeFetcher = fetcher
     }
 
-    fun setSynchronousRaceForTesting(sync: Boolean) {
+    @VisibleForTesting
+    internal fun setSynchronousRaceForTesting(sync: Boolean) {
         synchronousRaceForTesting = sync
     }
 
-    fun setRandomProviderForTesting(provider: () -> Double) {
+    @VisibleForTesting
+    internal fun setRandomProviderForTesting(provider: () -> Double) {
         randomProvider = provider
     }
 
-    fun setClockForTesting(provider: () -> Long) {
+    @VisibleForTesting
+    internal fun setClockForTesting(provider: () -> Long) {
         clock = provider
     }
 
-    fun setStallGraceMsForTesting(ms: Long) {
+    @VisibleForTesting
+    internal fun setStallGraceMsForTesting(ms: Long) {
         stallGraceMsForTesting = ms.coerceAtLeast(0L)
     }
 
-    fun setRaceCutGraceMsForTesting(ms: Long) {
+    @VisibleForTesting
+    internal fun setRaceCutGraceMsForTesting(ms: Long) {
         raceCutGraceMsForTesting = ms.coerceAtLeast(0L)
     }
 
-    fun resetForTesting() {
+    @VisibleForTesting
+    internal fun resetForTesting() {
         synchronized(stateLock) {
             for (s in sessions.values) {
                 s.pendingStallTask?.cancel(false)
@@ -1121,13 +1128,15 @@ object AutoVodRouter {
         }
     }
 
-    fun getCurrentSessionForTesting(): VodRoutingSession? {
+    @VisibleForTesting
+    internal fun getCurrentSessionForTesting(): VodRoutingSession? {
         synchronized(stateLock) {
             return currentSession
         }
     }
 
-    fun getSessionForTesting(cid: String): VodRoutingSession? {
+    @VisibleForTesting
+    internal fun getSessionForTesting(cid: String): VodRoutingSession? {
         synchronized(stateLock) {
             return sessions[cid]
         }

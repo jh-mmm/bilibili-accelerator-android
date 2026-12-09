@@ -221,14 +221,14 @@ class XposedServiceProvider : ContentProvider() {
         }
 
         @VisibleForTesting
-        fun resetForTesting() {
+        internal fun resetForTesting() {
             synchronized(lock) {
                 handleBinderDied(null)
             }
         }
 
         @VisibleForTesting
-        fun setServiceBoundForTesting(bound: Boolean, mockBinder: IBinder? = null, scope: List<String>? = null) {
+        internal fun setServiceBoundForTesting(bound: Boolean, mockBinder: IBinder? = null, scope: List<String>? = null) {
             synchronized(lock) {
                 rawIsBound = bound
                 serviceBinder = mockBinder
@@ -248,7 +248,7 @@ class XposedServiceProvider : ContentProvider() {
         }
 
         @VisibleForTesting
-        fun triggerBinderDiedForTesting() {
+        internal fun triggerBinderDiedForTesting() {
             synchronized(lock) {
                 val recipient = deathRecipient
                 if (recipient != null) {
