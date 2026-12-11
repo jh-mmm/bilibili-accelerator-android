@@ -1329,10 +1329,7 @@ object BtrChunkEngine {
                 if (lastTrialDirection > 0) {
                     trialStalled = true
                 }
-                if (stepUpLocked(nowMs, strong = true)) {
-                    persistedLearnedConcurrency = currentConcurrency
-                    persistState(nowMs, forceDiskWrite = true)
-                }
+                stepUpLocked(nowMs, strong = true)
             }
         }
 
@@ -1342,9 +1339,8 @@ object BtrChunkEngine {
                 if (lastSlowAtMs > 0L && (nowMs - lastSlowAtMs) < STEP_COOLDOWN_MS) return
                 lastSlowAtMs = nowMs
                 val saturated = hasDemandMetrics && (isSaturated || saturationLocked(nowMs) >= 0.6)
-                if (saturated && stepUpLocked(nowMs, strong = false)) {
-                    persistedLearnedConcurrency = currentConcurrency
-                    persistState(nowMs)
+                if (saturated) {
+                    stepUpLocked(nowMs, strong = false)
                 }
             }
         }
@@ -1358,8 +1354,6 @@ object BtrChunkEngine {
                 if (lastHungerStepAtMs > 0L && (nowMs - lastHungerStepAtMs) < STEP_COOLDOWN_MS) return
                 if (stepUpLocked(nowMs, strong = false)) {
                     lastHungerStepAtMs = nowMs
-                    persistedLearnedConcurrency = currentConcurrency
-                    persistState(nowMs)
                 }
             }
         }
@@ -2010,11 +2004,11 @@ object BtrChunkEngine {
 
             if (isHeadOnly) return canKeepAliveResponse
 
-            // 3. 写出首片探测数据（仅在未跳过探针且有首片时）
+            // 3. 写出首片探测数据（使用 64 位 Long 比较，杜绝 >2 GiB 文件 .toInt() 溢出抛 NegativeArraySizeException）
             if (firstChunk != null && firstChunk.isNotEmpty()) {
-                val bytesToWrite = if (actualEnd >= effectiveStart) {
-                    val needed = (actualEnd - effectiveStart + 1).toInt()
-                    if (needed < firstChunk.size) firstChunk.copyOf(needed) else firstChunk
+                val neededLong = if (actualEnd >= effectiveStart) actualEnd - effectiveStart + 1L else firstChunk.size.toLong()
+                val bytesToWrite = if (actualEnd >= effectiveStart && neededLong < firstChunk.size.toLong()) {
+                    firstChunk.copyOf(neededLong.toInt().coerceAtLeast(0))
                 } else firstChunk
 
                 if (useChunkedTransfer) {
@@ -2068,10 +2062,12 @@ object BtrChunkEngine {
             val deliveredIndex = AtomicLong(0L)
             val workerPool = workerPoolFor(isAudio)
 
-            val maxWindowByBytes = (MAX_BUFFER_BYTES / activeChunkSize.coerceAtLeast(64 * 1024L))
+            val dynamicBufferLimit = maxOf(MAX_BUFFER_BYTES, minOf(32L * 1024 * 1024, activeChunkSize * (targetMaxCon + 4)))
+            val maxWindowByBytes = (dynamicBufferLimit / activeChunkSize.coerceAtLeast(64 * 1024L))
                 .toInt()
-                .coerceIn(MAX_PREFETCH_CHUNKS, 32)
+                .coerceIn(maxOf(MAX_PREFETCH_CHUNKS, targetMaxCon + 2), 32)
             val dispatchedIndex = AtomicLong(0L)
+            val inFlightHedges = AtomicInteger(0)
 
             // 对齐上游 Semaphore.drainQueue() 同步交接语义：
             // 当工作线程退出且窗口内仍有待派发分片 (ready > 0) 时，计入即将立即补位的槽位 (refill)，
@@ -2084,7 +2080,11 @@ object BtrChunkEngine {
                 val ready = if (isClientAborted.get()) 0L else (readyLimit - dispatchedIndex.get()).coerceAtLeast(0L)
                 val refill = if (act < lim && ready > 0L) minOf((lim - act).toLong(), ready) else 0L
                 val effectiveActive = act + refill.toInt()
-                val remainingQueued = (ready - refill).coerceAtLeast(0L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                val totalUndispatched = if (isClientAborted.get()) 0L else (totalTasks - dispatchedIndex.get()).coerceAtLeast(0L)
+                val remainingQueued = (if (effectiveActive >= lim) totalUndispatched - refill else ready - refill)
+                    .coerceAtLeast(0L)
+                    .coerceAtMost(Int.MAX_VALUE.toLong())
+                    .toInt()
                 return Triple(effectiveActive, lim, remainingQueued)
             }
 
@@ -2158,39 +2158,62 @@ object BtrChunkEngine {
                         nowMs = now
                     )
 
-                    try {
-                        workerPool.execute {
-                            try {
-                                if (!isClientAborted.get()) {
-                                    fetchChunkWithFailover(
-                                        task = task,
-                                        session = session,
-                                        userAgent = effectiveUserAgent,
-                                        referer = effectiveReferer,
-                                        extraHeaders = effectiveExtraHeaders,
-                                        statsTracker = statsTracker,
-                                        concurrencyController = concurrencyController,
-                                        isClientAborted = isClientAborted,
-                                        streamCallKey = streamCallKey,
-                                        totalTasks = totalTasks,
-                                        onTaskCompleted = notifyCompletion
-                                    )
-                                }
-                            } finally {
-                                val (ea, lm, rq) = synchronized(workerGate) {
-                                    activeWorkers.decrementAndGet()
-                                    val snapshot = computeEffectiveDemandLocked()
-                                    workerGate.notifyAll()
-                                    snapshot
-                                }
-                                concurrencyController.recordDemand(
-                                    active = ea,
-                                    limit = lm,
-                                    queued = rq,
-                                    nowMs = System.currentTimeMillis()
+                    val workerRunnable = Runnable {
+                        try {
+                            if (!isClientAborted.get()) {
+                                fetchChunkWithFailover(
+                                    task = task,
+                                    session = session,
+                                    userAgent = effectiveUserAgent,
+                                    referer = effectiveReferer,
+                                    extraHeaders = effectiveExtraHeaders,
+                                    statsTracker = statsTracker,
+                                    concurrencyController = concurrencyController,
+                                    isClientAborted = isClientAborted,
+                                    streamCallKey = streamCallKey,
+                                    totalTasks = totalTasks,
+                                    inFlightHedges = inFlightHedges,
+                                    onTaskCompleted = notifyCompletion
                                 )
-                                notifyCompletion()
                             }
+                        } finally {
+                            val (ea, lm, rq) = synchronized(workerGate) {
+                                activeWorkers.decrementAndGet()
+                                val snapshot = computeEffectiveDemandLocked()
+                                workerGate.notifyAll()
+                                snapshot
+                            }
+                            concurrencyController.recordDemand(
+                                active = ea,
+                                limit = lm,
+                                queued = rq,
+                                nowMs = System.currentTimeMillis()
+                            )
+                            notifyCompletion()
+                        }
+                    }
+
+                    try {
+                        workerPool.execute(workerRunnable)
+                    } catch (_: RejectedExecutionException) {
+                        try {
+                            Thread(workerRunnable, "BTR-Worker-Overflow").apply { isDaemon = true }.start()
+                        } catch (t: Throwable) {
+                            task.isFailed = true
+                            task.errorMessage = "Worker pool rejection: ${t.message}"
+                            val (ea, lm, rq) = synchronized(workerGate) {
+                                activeWorkers.decrementAndGet()
+                                val snapshot = computeEffectiveDemandLocked()
+                                workerGate.notifyAll()
+                                snapshot
+                            }
+                            concurrencyController.recordDemand(
+                                active = ea,
+                                limit = lm,
+                                queued = rq,
+                                nowMs = System.currentTimeMillis()
+                            )
+                            notifyCompletion()
                         }
                     } catch (t: Throwable) {
                         task.isFailed = true
@@ -2397,12 +2420,21 @@ object BtrChunkEngine {
         if (cr.isNullOrBlank()) return false
         val info = parseContentRange(cr) ?: return false
         if (info.start != expectedStart) return false
-        if (info.total != null && session.totalLength > 0L && info.total != session.totalLength) {
-            return false
+        val end = info.end ?: return false
+        if (end < info.start) return false
+        if (info.total != null) {
+            if (info.total <= end) return false
+            if (session.totalLength > 0L && info.total != session.totalLength) {
+                return false
+            }
         }
-        if (expectedEnd != null && info.end != null) {
+        if (expectedEnd != null) {
             val eofEnd = info.total?.let { it - 1L }
-            if (info.end != expectedEnd && info.end != eofEnd) {
+            if (info.total != null) {
+                if (end != expectedEnd && end != eofEnd) {
+                    return false
+                }
+            } else if (end > expectedEnd) {
                 return false
             }
         }
@@ -2558,12 +2590,18 @@ object BtrChunkEngine {
                             }
                             if (code != 206) {
                                 if (code == 403) saw403 = true
-                                session.banList.recordHttpFailure(url, host, if (code == 200) 410 else code)
+                                if (code == 200) {
+                                    session.banList.recordTransportFailure(host, 20_000L, url = url, receivedBytes = 0L)
+                                    penalizeHost(host, 20_000L)
+                                } else {
+                                    session.banList.recordHttpFailure(url, host, code)
+                                }
                                 return@use
                             }
                             val cr = response.header("Content-Range")
                             if (!isValidContentRange(code, cr, offset, session)) {
-                                session.banList.recordHttpFailure(url, host, 410)
+                                session.banList.recordTransportFailure(host, 20_000L, url = url, receivedBytes = 0L)
+                                penalizeHost(host, 20_000L)
                                 return@use
                             }
                             val crInfo = parseContentRange(cr)
@@ -2609,9 +2647,14 @@ object BtrChunkEngine {
                             } else {
                                 recordRouteSpeed(url, chunkBytes, latency)
                                 session.banList.recordSuccess(url, host)
+                                val crEnd = crInfo?.end
+                                val chunkStart = offset - chunkBytes
+                                val reachedDeclaredRangeEnd = crEnd != null && crEnd < reqEnd &&
+                                    expectedBodyLen > 0L && chunkBytes == expectedBodyLen &&
+                                    chunkBytes == (crEnd - chunkStart + 1L)
                                 if (knownTotal != null && offset >= knownTotal) {
                                     reachedEof = true
-                                } else if (chunkBytes < chunkSize) {
+                                } else if (reachedDeclaredRangeEnd) {
                                     reachedEof = true
                                 }
                             }
@@ -2710,7 +2753,8 @@ object BtrChunkEngine {
                     if (code == 200 || code == 206) {
                         val cr = response.header("Content-Range")
                         if (code == 200 && !cr.isNullOrBlank()) {
-                            session.banList.recordHttpFailure(url, host, 410)
+                            session.banList.recordTransportFailure(host, 20_000L, url = url, receivedBytes = 0L)
+                            penalizeHost(host, 20_000L)
                             if (host == primaryHost) {
                                 primaryFailReason?.compareAndSet(null, "首片 HTTP 200 携带异常 Content-Range ($cr)")
                             }
@@ -2718,11 +2762,13 @@ object BtrChunkEngine {
                         }
                         val isNonRange = (code == 200 && cr.isNullOrBlank())
                         if (isNonRange && startOffset > 0L) {
-                            session.banList.recordHttpFailure(url, host, 410)
+                            session.banList.recordTransportFailure(host, 20_000L, url = url, receivedBytes = 0L)
+                            penalizeHost(host, 20_000L)
                             return null
                         }
-                        if (!isNonRange && !isValidContentRange(code, cr, startOffset, session)) {
-                            session.banList.recordHttpFailure(url, host, 410)
+                        if (!isNonRange && !isValidContentRange(code, cr, startOffset, session, expectedEnd = endOffset)) {
+                            session.banList.recordTransportFailure(host, 20_000L, url = url, receivedBytes = 0L)
+                            penalizeHost(host, 20_000L)
                             if (host == primaryHost) {
                                 primaryFailReason?.compareAndSet(null, "首片 Content-Range 异常 ($cr)")
                             }
@@ -2733,6 +2779,22 @@ object BtrChunkEngine {
                         val total = if (isNonRange) cl else (crInfo?.total ?: cr?.substringAfterLast("/")?.trim()?.toLongOrNull() ?: -1L)
                         val ct = response.header("Content-Type")?.takeIf { it.isNotBlank() }
 
+                        val expectedProbeBytes = if (isNonRange) {
+                            0L
+                        } else {
+                            val crSpan = crInfo?.end?.let { it - crInfo.start + 1L }
+                            val expected = crSpan ?: cl.takeIf { it > 0L } ?: chunkSize
+                            if (expected <= 0L || expected > chunkSize) {
+                                session.banList.recordTransportFailure(host, 20_000L, url = url, receivedBytes = 0L)
+                                penalizeHost(host, 20_000L)
+                                if (host == primaryHost) {
+                                    primaryFailReason?.compareAndSet(null, "首片长度超界 ($expected > $chunkSize)")
+                                }
+                                return null
+                            }
+                            expected
+                        }
+
                         val data = if (isNonRange) {
                             ByteArray(0)
                         } else {
@@ -2740,16 +2802,26 @@ object BtrChunkEngine {
                             if (stream == null) {
                                 ByteArray(0)
                             } else {
-                                val outBuf = java.io.ByteArrayOutputStream(chunkSize.coerceIn(1024L, 256 * 1024L).toInt())
+                                val outBuf = java.io.ByteArrayOutputStream(expectedProbeBytes.coerceIn(1024L, 256 * 1024L).toInt())
                                 val tmp = ByteArray(16 * 1024)
-                                var read: Int
-                                while (stream.read(tmp).also { read = it } != -1) {
+                                while (localBytesRead < expectedProbeBytes) {
+                                    val toRead = minOf(tmp.size, (expectedProbeBytes - localBytesRead).toInt())
+                                    val read = stream.read(tmp, 0, toRead)
+                                    if (read == -1) break
                                     watchdog.onBytesRead()
                                     outBuf.write(tmp, 0, read)
                                     localBytesRead += read
                                     if (isDecided?.get() == true) {
                                         return null
                                     }
+                                }
+                                if (localBytesRead == expectedProbeBytes && stream.read() != -1) {
+                                    session.banList.recordTransportFailure(host, 20_000L, url = url, receivedBytes = localBytesRead)
+                                    penalizeHost(host, 20_000L)
+                                    if (host == primaryHost) {
+                                        primaryFailReason?.compareAndSet(null, "首片探测响应体超出声明长度")
+                                    }
+                                    return null
                                 }
                                 outBuf.toByteArray()
                             }
@@ -2759,6 +2831,14 @@ object BtrChunkEngine {
                             penalizeHost(host, 20_000L)
                             if (host == primaryHost) {
                                 primaryFailReason?.compareAndSet(null, "首片探测返回 0KB 空数据熔断")
+                            }
+                            return null
+                        }
+                        if (!isNonRange && data.size.toLong() != expectedProbeBytes) {
+                            session.banList.recordTransportFailure(host, 15_000L, url = url, receivedBytes = data.size.toLong())
+                            penalizeHost(host, 15_000L)
+                            if (host == primaryHost) {
+                                primaryFailReason?.compareAndSet(null, "首片探测数据截断 (${data.size}/$expectedProbeBytes)")
                             }
                             return null
                         }
@@ -3071,6 +3151,16 @@ object BtrChunkEngine {
         return finalizeOutcome(null)
     }
 
+    private fun tryClaimHedgeSlot(counter: AtomicInteger?, maxHedges: Int): Boolean {
+        if (counter == null) return true
+        val limit = maxHedges.coerceAtLeast(1)
+        while (true) {
+            val cur = counter.get()
+            if (cur >= limit) return false
+            if (counter.compareAndSet(cur, cur + 1)) return true
+        }
+    }
+
     private fun fetchChunkWithFailover(
         task: ChunkTask,
         session: BtrMediaSession,
@@ -3082,6 +3172,7 @@ object BtrChunkEngine {
         isClientAborted: AtomicBoolean,
         streamCallKey: String,
         totalTasks: Long,
+        inFlightHedges: AtomicInteger? = null,
         onTaskCompleted: (() -> Unit)? = null
     ) {
         if (isClientAborted.get()) return
@@ -3196,13 +3287,18 @@ object BtrChunkEngine {
                                     val liveBytes = maxOf(0L, downloaded - baselineBytes)
                                     val elapsedMs = maxOf(0L, nowCheck - roundStartMs)
                                     val msSinceProgress = maxOf(0L, nowCheck - lastProgressAtMs)
+                                    val effectiveAvgBps = if (elapsedMs < hedgeDelayMs && liveBytes < RESUME_MIN_BYTES) {
+                                        0.0
+                                    } else {
+                                        avgConnectionBps
+                                    }
                                     if (shouldTriggerEarlyHedge(
                                             elapsedMs = elapsedMs,
                                             receivedBytes = liveBytes,
                                             expectedBytes = expectedRoundBytes,
                                             msSinceLastProgress = msSinceProgress,
                                             dynamicHedgeDelayMs = hedgeDelayMs,
-                                            avgConnectionBps = avgConnectionBps,
+                                            avgConnectionBps = effectiveAvgBps,
                                             hedgeNodeBps = hedgeBps
                                         )
                                     ) {
@@ -3213,27 +3309,41 @@ object BtrChunkEngine {
                                 }
                             }
                             if (!hasWinner.get() && !isClientAborted.get() && !task.isSuccess && (shouldFireHedge || primaryFinished.get())) {
-                                hedgeFired.set(true)
-                                triedUrlsInPiece.add(hedgeUrl)
-                                tryAttemptFetch(
-                                    task = task,
-                                    url = hedgeUrl,
-                                    session = session,
-                                    userAgent = userAgent,
-                                    referer = referer,
-                                    extraHeaders = extraHeaders,
-                                    statsTracker = statsTracker,
-                                    concurrencyController = concurrencyController,
-                                    hasWinner = hasWinner,
-                                    isHedge = true,
-                                    callHolder = hedgeCallRef,
-                                    counterpartCallHolder = primaryCallRef,
-                                    streamCallKey = streamCallKey,
-                                    lastHttpCode = lastHttpCode,
-                                    sawForbidden403 = sawForbidden403,
-                                    isClientAborted = isClientAborted,
-                                    onWin = onRoundWon
-                                )
+                                val maxConcurrentHedges = maxOf(1, ((concurrencyController?.currentConcurrency ?: 4) + 2) / 3)
+                                val mustHedgeNow = primaryFinished.get()
+                                val claimedSlot = if (mustHedgeNow) {
+                                    inFlightHedges?.incrementAndGet()
+                                    true
+                                } else {
+                                    tryClaimHedgeSlot(inFlightHedges, maxConcurrentHedges)
+                                }
+                                if (claimedSlot) {
+                                    try {
+                                        hedgeFired.set(true)
+                                        triedUrlsInPiece.add(hedgeUrl)
+                                        tryAttemptFetch(
+                                            task = task,
+                                            url = hedgeUrl,
+                                            session = session,
+                                            userAgent = userAgent,
+                                            referer = referer,
+                                            extraHeaders = extraHeaders,
+                                            statsTracker = statsTracker,
+                                            concurrencyController = concurrencyController,
+                                            hasWinner = hasWinner,
+                                            isHedge = true,
+                                            callHolder = hedgeCallRef,
+                                            counterpartCallHolder = primaryCallRef,
+                                            streamCallKey = streamCallKey,
+                                            lastHttpCode = lastHttpCode,
+                                            sawForbidden403 = sawForbidden403,
+                                            isClientAborted = isClientAborted,
+                                            onWin = onRoundWon
+                                        )
+                                    } finally {
+                                        inFlightHedges?.decrementAndGet()
+                                    }
+                                }
                             }
                         } catch (_: InterruptedException) {}
                     }
@@ -3330,7 +3440,8 @@ object BtrChunkEngine {
             if (task.isSuccess || isClientAborted.get()) break
 
             if ((sawForbidden403.get() || lastHttpCode.get() == 403) && !didRefresh403 &&
-                BtrSessionManager.maybeTriggerProactiveRefresh(session, forceOnAuthFailure = true)
+                (session.currentCandidateUrls() != activeUrls ||
+                    BtrSessionManager.maybeTriggerProactiveRefresh(session, forceOnAuthFailure = true))
             ) {
                 didRefresh403 = true
                 sawForbidden403.set(false)
@@ -3457,7 +3568,7 @@ object BtrChunkEngine {
                     // 严格拒绝非 0 起始偏移的 HTTP 200 响应（否则从 0 字节返回导致音频/画面错位损坏），以及超大/未知长度/伪造 Content-Range 的 200 响应
                     if (code == 200) {
                         if (!cr.isNullOrBlank() || requestStart > 0L || cl != expectedTotal.toLong()) {
-                            session.banList.recordHttpFailure(url, host, 410, receivedBytes = 0L)
+                            session.banList.recordTransportFailure(host, 20_000L, url = url, receivedBytes = 0L)
                             penalizeHost(host, 20_000L)
                             reportFailover(host, "HTTP 200 非 Range 错位/异常 Content-Range 拒绝 (reqStart=$requestStart, cl=$cl, cr=$cr)", session.sessionId)
                             return
@@ -3466,7 +3577,8 @@ object BtrChunkEngine {
 
                     if (code == 200 || code == 206) {
                         if (code == 206 && !isValidContentRange(code, cr, requestStart, session, expectedEnd = task.endByte)) {
-                            session.banList.recordHttpFailure(url, host, 410, receivedBytes = 0L)
+                            session.banList.recordTransportFailure(host, 20_000L, url = url, receivedBytes = 0L)
+                            penalizeHost(host, 20_000L)
                             reportFailover(host, "分片 Content-Range 异常 ($cr vs reqStart=$requestStart-${task.endByte})", session.sessionId)
                             return
                         }
@@ -3501,7 +3613,8 @@ object BtrChunkEngine {
                                 localBytesRead += read
                             }
                             if (localBytesRead == needBytes.toLong() && stream.read() != -1) {
-                                session.banList.recordHttpFailure(url, host, 410, receivedBytes = localBytesRead)
+                                session.banList.recordTransportFailure(host, 20_000L, url = url, receivedBytes = localBytesRead)
+                                penalizeHost(host, 20_000L)
                                 reportFailover(host, "分片响应体超出预期字节数", session.sessionId)
                                 return
                             }
@@ -3556,7 +3669,8 @@ object BtrChunkEngine {
                                 return
                             }
                             if (writePos == expectedTotal && stream.read() != -1) {
-                                session.banList.recordHttpFailure(url, host, 410, receivedBytes = localBytesRead)
+                                session.banList.recordTransportFailure(host, 20_000L, url = url, receivedBytes = localBytesRead)
+                                penalizeHost(host, 20_000L)
                                 reportFailover(host, "分片响应体超出预期字节数", session.sessionId)
                                 return
                             }
@@ -3787,12 +3901,14 @@ object BtrChunkEngine {
 
                     if (code == 200) {
                         if (!cr.isNullOrBlank() || task.startByte > 0L || cl != expectedBytes.toLong()) {
-                            session.banList.recordHttpFailure(url, host, 410, receivedBytes = 0L)
+                            session.banList.recordTransportFailure(host, 20_000L, url = url, receivedBytes = 0L)
+                            penalizeHost(host, 20_000L)
                             return@use
                         }
                     }
                     if (code == 206 && !isValidContentRange(code, cr, task.startByte, session, expectedEnd = task.endByte)) {
-                        session.banList.recordHttpFailure(url, host, 410)
+                        session.banList.recordTransportFailure(host, 20_000L, url = url, receivedBytes = 0L)
+                        penalizeHost(host, 20_000L)
                         return@use
                     }
 

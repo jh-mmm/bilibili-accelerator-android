@@ -90,6 +90,12 @@ private data class SharedTrackSummary(
     val bandwidth: Long = 0L
 )
 
+private data class SharedLiveSummary(
+    val pathKey: String = "",
+    val urls: List<String> = emptyList(),
+    val updatedAtMs: Long = 0L
+)
+
 private data class RegisteredRefresher(
     val callback: PlayinfoRefreshCallback,
     val isGrpc: Boolean,
@@ -110,6 +116,7 @@ object PlayinfoRegistry {
     private const val MAX_PROTO_DEPTH = 20
     private const val SHARED_DIR_NAME = "btr_shared_state"
     private const val TRACKS_FILE_NAME = "playinfo_tracks.json"
+    private const val LIVE_FILE_NAME = "live_playinfo.json"
     private const val CONCURRENCY_FILE_NAME = "concurrency_state.json"
 
     internal const val ACTION_PLAYINFO_REFRESH_REQUEST = "io.github.jh_mmm.biliaccelerator.PLAYINFO_REFRESH_REQUEST"
@@ -166,6 +173,11 @@ object PlayinfoRegistry {
     private var lastTracksFileLength = -1L
     @Volatile
     private var lastTracksContentHash = 0L
+    private val lastLiveFileCheckMs = AtomicLong(0L)
+    @Volatile
+    private var lastLiveFileLength = -1L
+    @Volatile
+    private var lastLiveContentHash = 0L
     private val lastConcurrencyFileCheckMs = AtomicLong(0L)
     @Volatile
     private var lastConcurrencyFileMtime = 0L
@@ -327,6 +339,9 @@ object PlayinfoRegistry {
         lastTracksFileMtime = 0L
         lastTracksFileLength = -1L
         lastTracksContentHash = 0L
+        lastLiveFileCheckMs.set(0L)
+        lastLiveFileLength = -1L
+        lastLiveContentHash = 0L
         lastConcurrencyFileCheckMs.set(0L)
         lastConcurrencyFileMtime = 0L
         lastConcurrencyFileLength = -1L
@@ -603,9 +618,11 @@ object PlayinfoRegistry {
         val allNormalized = (listOf(unwrappedPrimary) + unwrappedBackups).filter { it.isNotBlank() }.distinct()
         if (allNormalized.isEmpty()) return
 
-        val hasCleanOfficial = !hasDrm && !isPreview && allNormalized.any { BiliAcceleratorCore.isCleanUposDonor(it) }
-        val effectivePrimary = if (!hasDrm && !isPreview && !BiliAcceleratorCore.isCleanUposDonor(unwrappedPrimary)) {
-            allNormalized.firstOrNull { BiliAcceleratorCore.isCleanUposDonor(it) } ?: unwrappedPrimary
+        val hasCleanOfficial = !hasDrm && !isPreview && allNormalized.any { BiliAcceleratorCore.isUsableOfficialMediaUrl(it) }
+        val effectivePrimary = if (!hasDrm && !isPreview && !BiliAcceleratorCore.isUsableOfficialMediaUrl(unwrappedPrimary)) {
+            allNormalized.firstOrNull { BiliAcceleratorCore.isCleanUposDonor(it) }
+                ?: allNormalized.firstOrNull { BiliAcceleratorCore.isUsableOfficialMediaUrl(it) }
+                ?: unwrappedPrimary
         } else {
             unwrappedPrimary
         }
@@ -712,8 +729,9 @@ object PlayinfoRegistry {
         val entries = parsePlayinfoJson(jsonText, sourceUrl)
         if (entries.isEmpty()) return emptyList()
         storeEntries(entries, refreshCallback, refreshSource)
-        runCatching { AutoVodRouter.ingestPlayinfoJson(jsonText) }
-        runCatching { AutoVodRouter.ingestPlayinfoTracks(entries) }
+        val cachedCfg = runCatching { RemoteClient.getCachedConfig() }.getOrDefault(AcceleratorConfig(enableBtr = false))
+        runCatching { AutoVodRouter.ingestPlayinfoJson(jsonText, cachedCfg) }
+        runCatching { AutoVodRouter.ingestPlayinfoTracks(entries, cachedCfg) }
         return entries
     }
 
@@ -831,9 +849,10 @@ object PlayinfoRegistry {
         }
     }
 
-    /** 对每个 codec 分组: 还原调度域名、剔除 PCDN、保留 extra，按 path 存储 */
+    /** 对每个 codec 分组: 还原调度域名、剔除 PCDN、保留 extra，按 path 存储并跨进程持久化 */
     internal fun ingestLiveGroups(groups: List<List<String>>, nowMs: Long = System.currentTimeMillis()): Int {
         var stored = 0
+        val updatedPaths = LinkedHashMap<String, LiveEntry>()
         for (group in groups) {
             val cleaned = group
                 .map { BiliAcceleratorCore.unwrapSmtcdnsUrl(it).ifBlank { it } }
@@ -848,22 +867,126 @@ object PlayinfoRegistry {
                 if (liveByPath.size > MAX_LIVE_PATHS) liveByPath.clear()
             }
             for (p in paths) {
-                liveByPath[p] = LiveEntry(cleaned.filter { livePathKey(it) == p }, nowMs)
+                val entry = LiveEntry(cleaned.filter { livePathKey(it) == p }, nowMs)
+                liveByPath[p] = entry
+                updatedPaths[p] = entry
                 stored++
             }
+        }
+        if (updatedPaths.isNotEmpty()) {
+            persistSharedLiveEntries(updatedPaths)
         }
         return stored
     }
 
-    private fun livePathKey(url: String): String? =
-        BiliAcceleratorCore.parseUri(url)?.path?.trim()?.trimEnd('/')?.lowercase()?.takeIf { it.isNotBlank() }
+    private fun livePathKey(url: String): String? {
+        val unwrapped = BiliAcceleratorCore.unwrapSmtcdnsUrl(url).ifBlank { url }
+            .let { recoverSchedulerSourceUrl(it) ?: it }
+        return BiliAcceleratorCore.parseUri(unwrapped)?.path?.trim()?.trimEnd('/')?.lowercase()?.takeIf { it.isNotBlank() }
+    }
 
     /** 返回与 url 同一 live 流路径的其它官方线路 (不含 url 本身，保持原顺序与 extra 鉴权) */
     fun lookupLiveBackups(url: String): List<String> {
         val key = livePathKey(url) ?: return emptyList()
+        val existing = liveByPath[key]
+        if (existing == null || System.currentTimeMillis() - existing.updatedAtMs > ENTRY_TTL_MS) {
+            loadSharedLiveEntriesIfUpdated(force = existing == null)
+        } else {
+            loadSharedLiveEntriesIfUpdated(force = false)
+        }
         val e = liveByPath[key] ?: return emptyList()
         if (System.currentTimeMillis() - e.updatedAtMs > ENTRY_TTL_MS) return emptyList()
-        return e.urls.filter { it != url }
+        val unwrappedUrl = BiliAcceleratorCore.unwrapSmtcdnsUrl(url).ifBlank { url }
+            .let { recoverSchedulerSourceUrl(it) ?: it }
+        return e.urls.filter { it != url && it != unwrappedUrl }
+    }
+
+    private fun persistSharedLiveEntries(updated: Map<String, LiveEntry>) {
+        val dir = sharedStateDir ?: return
+        runCatching {
+            synchronized(sharedFileLock) {
+                val file = File(dir, LIVE_FILE_NAME)
+                val existing = readSharedLiveFile(file).toMutableMap()
+                val now = System.currentTimeMillis()
+                existing.entries.removeIf { now - it.value.updatedAtMs > ENTRY_TTL_MS }
+                for ((pathKey, entry) in updated) {
+                    if (pathKey.isBlank() || entry.urls.isEmpty()) continue
+                    val prev = existing[pathKey]
+                    if (prev != null && entry.updatedAtMs < prev.updatedAtMs) continue
+                    existing[pathKey] = SharedLiveSummary(
+                        pathKey = pathKey,
+                        urls = entry.urls,
+                        updatedAtMs = entry.updatedAtMs
+                    )
+                }
+                val trimmed = existing.values
+                    .sortedByDescending { it.updatedAtMs }
+                    .take(MAX_SHARED_ENTRIES)
+                val jsonBytes = gson.toJson(trimmed).toByteArray(Charsets.UTF_8)
+                val tmp = File(dir, "$LIVE_FILE_NAME.tmp.${android.os.Process.myPid()}.${System.nanoTime()}")
+                try {
+                    tmp.writeBytes(jsonBytes)
+                    try {
+                        Files.move(
+                            tmp.toPath(),
+                            file.toPath(),
+                            StandardCopyOption.REPLACE_EXISTING,
+                            StandardCopyOption.ATOMIC_MOVE
+                        )
+                    } catch (_: Throwable) {
+                        Files.move(
+                            tmp.toPath(),
+                            file.toPath(),
+                            StandardCopyOption.REPLACE_EXISTING
+                        )
+                    }
+                } finally {
+                    if (tmp.exists()) tmp.delete()
+                }
+                lastLiveFileLength = file.length()
+                lastLiveContentHash = crc32Of(jsonBytes)
+            }
+        }
+    }
+
+    private fun loadSharedLiveEntriesIfUpdated(force: Boolean = false) {
+        val dir = sharedStateDir ?: return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastLiveFileCheckMs.get() < 250L) return
+        lastLiveFileCheckMs.set(now)
+        runCatching {
+            val file = File(dir, LIVE_FILE_NAME)
+            if (!file.exists()) return
+            val bytes = file.readBytes()
+            if (bytes.isEmpty()) return
+            val crc = crc32Of(bytes)
+            val len = bytes.size.toLong()
+            if (!force && len == lastLiveFileLength && crc == lastLiveContentHash && lastLiveContentHash != 0L) {
+                return
+            }
+            synchronized(sharedFileLock) {
+                val type = object : TypeToken<List<SharedLiveSummary>>() {}.type
+                val parsedList: List<SharedLiveSummary> = gson.fromJson(String(bytes, Charsets.UTF_8), type) ?: emptyList()
+                for (item in parsedList) {
+                    if (item.pathKey.isBlank() || item.urls.isEmpty() || (now - item.updatedAtMs) > ENTRY_TTL_MS) continue
+                    val prev = liveByPath[item.pathKey]
+                    if (prev == null || item.updatedAtMs >= prev.updatedAtMs) {
+                        liveByPath[item.pathKey] = LiveEntry(item.urls, item.updatedAtMs)
+                    }
+                }
+                lastLiveFileLength = len
+                lastLiveContentHash = crc
+            }
+        }
+    }
+
+    private fun readSharedLiveFile(file: File): Map<String, SharedLiveSummary> {
+        if (!file.exists()) return emptyMap()
+        return runCatching {
+            val type = object : TypeToken<List<SharedLiveSummary>>() {}.type
+            val list: List<SharedLiveSummary> = gson.fromJson(file.readText(Charsets.UTF_8), type) ?: emptyList()
+            list.associateBy { it.pathKey }
+        }.getOrDefault(emptyMap())
     }
 
     fun parsePlayViewReply(
@@ -935,7 +1058,8 @@ object PlayinfoRegistry {
         val entries = parsePlayViewReply(reply, sourceTag)
         if (entries.isEmpty()) return emptyList()
         storeEntries(entries, refreshCallback, refreshSource)
-        runCatching { AutoVodRouter.ingestPlayinfoTracks(entries) }
+        val cachedCfg = runCatching { RemoteClient.getCachedConfig() }.getOrDefault(AcceleratorConfig(enableBtr = false))
+        runCatching { AutoVodRouter.ingestPlayinfoTracks(entries, cachedCfg) }
         return entries
     }
 
@@ -1108,6 +1232,7 @@ object PlayinfoRegistry {
         val childGetters = mutableListOf<Pair<String, Any>>()
         var enumDrmTechResult: Boolean? = null
         var rawDrmTechValue: Int? = null
+        var rawDrmTypeValue: Int? = null
         var hasStreamInfoGetter = false
         var hasMediaChildGetter = false
 
@@ -1122,14 +1247,19 @@ object PlayinfoRegistry {
                 "getIsDrm", "hasDrm", "getWidevine" -> {
                     if (isTruthyValue(invokeZeroArg(m, node))) localDrm = true
                 }
-                "getDrmTechTypeValue", "getDrmTypeValue" -> {
+                "getDrmTechTypeValue" -> {
                     val v = (invokeZeroArg(m, node) as? Number)?.toInt()
                     if (v != null) rawDrmTechValue = v
                 }
+                "getDrmTypeValue" -> {
+                    val v = (invokeZeroArg(m, node) as? Number)?.toInt()
+                    if (v != null) rawDrmTypeValue = v
+                }
                 "getDrmTechType", "getDrmType" -> {
+                    val isTech = name == "getDrmTechType"
                     val v = invokeZeroArg(m, node)
-                    val active = isDrmEnumOrValueActive(v)
-                    if (v is Enum<*> || v is String) {
+                    val active = isDrmEnumOrValueActive(v, isTechType = isTech)
+                    if (isTech && (v is Enum<*> || v is String)) {
                         enumDrmTechResult = active
                     }
                     if (active) localDrm = true
@@ -1195,7 +1325,7 @@ object PlayinfoRegistry {
                 }
             }
         }
-        if (enumDrmTechResult == null && (rawDrmTechValue ?: 0) > 0) {
+        if ((enumDrmTechResult == null && (rawDrmTechValue ?: 0) >= 2) || (rawDrmTypeValue ?: 0) > 0) {
             localDrm = true
         }
 
@@ -1212,7 +1342,8 @@ object PlayinfoRegistry {
 
             when {
                 fname.contains("drmtechtype") || fname.contains("drm_tech_type") || fname.contains("drmtype") || fname.contains("drm_type") -> {
-                    if (!(valObj is Number && enumDrmTechResult == false) && isDrmEnumOrValueActive(valObj)) {
+                    val isTech = fname.contains("drmtechtype") || fname.contains("drm_tech_type")
+                    if (!(valObj is Number && isTech && enumDrmTechResult == false) && isDrmEnumOrValueActive(valObj, isTechType = isTech)) {
                         localDrm = true
                     }
                 }
@@ -2017,14 +2148,15 @@ object PlayinfoRegistry {
         val drmTech = obj.get("drm_tech_type")
         if (drmTech != null && !drmTech.isJsonNull && drmTech.isJsonPrimitive) {
             val p = drmTech.asJsonPrimitive
-            if (p.isNumber && p.asInt > 0) return true
-            if (p.isString && isDrmEnumOrValueActive(p.asString)) return true
+            // Bilibili playershared.DrmTechType: 0=UNKNOWN_DRM, 1=NON, 2=FAIR_PLAY, 3=WIDE_VINE
+            if (p.isNumber && p.asInt >= 2) return true
+            if (p.isString && isDrmEnumOrValueActive(p.asString, isTechType = true)) return true
         }
         val drmType = obj.get("drm_type")
         if (drmType != null && !drmType.isJsonNull && drmType.isJsonPrimitive) {
             val p = drmType.asJsonPrimitive
             if (p.isNumber && p.asInt > 0) return true
-            if (p.isString && isDrmEnumOrValueActive(p.asString)) return true
+            if (p.isString && isDrmEnumOrValueActive(p.asString, isTechType = false)) return true
         }
         if (!obj.strVal("pssh").isNullOrBlank()) return true
         val drmList = obj.arr("drm_list")
@@ -2086,13 +2218,21 @@ object PlayinfoRegistry {
             s == "UNRECOGNIZED"
     }
 
-    private fun isDrmEnumOrValueActive(v: Any?): Boolean {
+    private fun isDrmEnumOrValueActive(v: Any?, isTechType: Boolean = false): Boolean {
         return when (v) {
             null -> false
             is Boolean -> v
-            is Number -> v.toInt() > 0
+            is Number -> if (isTechType) v.toInt() >= 2 else v.toInt() > 0
             is Enum<*> -> !isInactiveDrmName(v.name) && v.ordinal > 0
-            is String -> !isInactiveDrmName(v)
+            is String -> {
+                val trimmed = v.trim()
+                val num = trimmed.toIntOrNull()
+                if (num != null) {
+                    if (isTechType) num >= 2 else num > 0
+                } else {
+                    !isInactiveDrmName(trimmed)
+                }
+            }
             else -> false
         }
     }

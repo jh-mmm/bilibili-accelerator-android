@@ -106,6 +106,13 @@ object BtrHttpClient {
         .callTimeout(FALLBACK_CALL_TIMEOUT_MS, TimeUnit.MILLISECONDS)
         .build()
 
+    // 直播分片与播放列表专用客户端：8s 总调用超时，防止慢速/黑洞节点无限阻塞播放列表刷新或回退拉流
+    val liveSegmentClient: OkHttpClient = client.newBuilder()
+        .connectTimeout(5_000, TimeUnit.MILLISECONDS)
+        .readTimeout(8_000, TimeUnit.MILLISECONDS)
+        .callTimeout(8_000, TimeUnit.MILLISECONDS)
+        .build()
+
     // 直播 FLV 长流透传专用客户端：HTTP/1.1 独立连接 + 30s 读超时，避免上游短暂推流卡顿或 HTTP/2 复用触发断流
     val liveStreamClient: OkHttpClient = client.newBuilder()
         .connectTimeout(6_000, TimeUnit.MILLISECONDS)

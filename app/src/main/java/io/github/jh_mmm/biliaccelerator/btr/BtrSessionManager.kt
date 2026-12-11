@@ -43,12 +43,16 @@ class SessionBanList {
 
     private fun addressOf(url: String): String {
         if (url.isBlank()) return ""
-        return runCatching {
-            val uri = java.net.URI(url)
-            val path = uri.rawPath.orEmpty()
-            val q = uri.rawQuery
-            if (!q.isNullOrEmpty()) "$path?$q" else path
-        }.getOrElse { url }
+        val noFrag = url.substringBefore('#')
+        val schemeIdx = noFrag.indexOf("://")
+        if (schemeIdx >= 0) {
+            val pathIdx = noFrag.indexOf('/', schemeIdx + 3)
+            if (pathIdx >= 0) return noFrag.substring(pathIdx)
+            val queryIdx = noFrag.indexOf('?', schemeIdx + 3)
+            if (queryIdx >= 0) return noFrag.substring(queryIdx)
+            return "/"
+        }
+        return noFrag
     }
 
     private fun judgeLocked() {
@@ -258,6 +262,7 @@ data class BtrMediaSession(
     val liveHostUrls: ConcurrentHashMap<String, String> = ConcurrentHashMap(),
     @Volatile var liveCustomPoolOnly: Boolean = false,
     val activeStreamSeq: AtomicLong = AtomicLong(0L),
+    val signatureGeneration: AtomicLong = AtomicLong(0L),
     val lastAbortedSeekHint: AtomicBoolean = AtomicBoolean(false),
     val lastObservedStart: AtomicLong = AtomicLong(-1L),
     @Volatile var extraHeaders: Map<String, String> = emptyMap(),
@@ -577,6 +582,7 @@ object BtrSessionManager {
             }
         }
 
+        val resolvedIsAudio = isAudio || (!isLive && BiliAcceleratorCore.isAudioTrack(resolvedPrimaryUrl))
         val deadlineSec = extractDeadlineSeconds(resolvedPrimaryUrl)
         val refreshCb = if (!isLive) {
             PlayinfoRegistry.findRefreshCallback(resolvedPrimaryUrl)
@@ -588,7 +594,7 @@ object BtrSessionManager {
             backupUrls = finalBackups,
             userAgent = sanitizedUserAgent,
             referer = resolvedReferer,
-            isAudio = isAudio,
+            isAudio = resolvedIsAudio,
             isEpisode = isEpisode,
             isLive = isLive,
             liveHostPool = pool,
@@ -660,11 +666,12 @@ object BtrSessionManager {
     ): Boolean {
         if (session.isLive) return false
         val currentDeadlineSec = session.urlDeadlineEpochSec
+        val startGen = session.signatureGeneration.get()
 
         val cachedFresher = PlayinfoRegistry.findFresherTrack(session.primaryUrl, currentDeadlineSec)
         if (cachedFresher != null && cachedFresher.deadlineEpochSec > currentDeadlineSec) {
             refreshSignatureIfSamePath(cachedFresher.primaryUrl, cachedFresher.backupUrls)
-            if (session.urlDeadlineEpochSec > currentDeadlineSec) {
+            if (session.urlDeadlineEpochSec > currentDeadlineSec || session.signatureGeneration.get() > startGen) {
                 return true
             }
         }
@@ -689,7 +696,7 @@ object BtrSessionManager {
                     runCatching { session.refreshSignal.wait(rem) }
                 }
             }
-            if (session.urlDeadlineEpochSec > currentDeadlineSec) return true
+            if (session.urlDeadlineEpochSec > currentDeadlineSec || session.signatureGeneration.get() > startGen) return true
             if (nowMs < session.nextRefreshAllowedAtMs) return false
             if (!session.refreshInFlight.compareAndSet(false, true)) return false
         }
@@ -910,7 +917,7 @@ object BtrSessionManager {
         if (config == null || config.customCdnPool.isEmpty()) return emptyList()
         return config.customCdnPool
             .map { BiliAcceleratorCore.normalizeHost(it) }
-            .filter { it.isNotBlank() && BiliAcceleratorCore.isValidCustomCdnHost(it, config.proxyHost) }
+            .filter { it.isNotBlank() && BiliAcceleratorCore.isValidCustomVodCdnHost(it, config.proxyHost) }
             .distinct()
             .take(config.btrCdnPoolSize.coerceIn(1, 32))
     }
@@ -1002,12 +1009,14 @@ object BtrSessionManager {
                         }
 
                     session.urlDeadlineEpochSec = newDeadline
+                    session.signatureGeneration.incrementAndGet()
                     session.refreshConsecutiveFailures.set(0)
                     session.nextRefreshAllowedAtMs = 0L
                     if (cleanDonorFromRefresh != null) {
                         session.primaryIsRewrittenFromUntrusted = false
-                        session.banList.clearTransient4xxRefusals()
                     }
+                    // 每次成功换入新签名后均清理旧签名引发的 4xx 封禁，避免历史过期 403 持续误杀健康节点
+                    session.banList.clearTransient4xxRefusals()
 
                     val isPrimaryRelay = BiliAcceleratorCore.isRelayUrl(resolvedPrimary)
                     val customVodHosts = effectiveCustomVodHosts(session.config)
@@ -1046,7 +1055,12 @@ object BtrSessionManager {
                     if (!isPrimaryRelay && isCustomMode) {
                         val customHostSet = customVodHosts.toSet()
                         val allowedOriginals = (listOf(resolvedPrimary) + normalizedAll)
-                            .filter { it.isNotBlank() && !BiliAcceleratorCore.isRelayUrl(it) && isHostInCustomSet(it, customHostSet) }
+                            .filter {
+                                it.isNotBlank() &&
+                                    !BiliAcceleratorCore.isRelayUrl(it) &&
+                                    !BiliAcceleratorCore.isEdgeBoundSignatureUrl(it) &&
+                                    isHostInCustomSet(it, customHostSet)
+                            }
                         val customCandidates = if (isAllAkamaiMultiDonor) {
                             deduplicateUrlsPreservingVariants(allowedOriginals + session.synthesizedMirrors)
                         } else {
@@ -1295,8 +1309,12 @@ object BtrSessionManager {
 
                 // 自定义 CDN 池隔离：已处于自定义池中的 VOD 会话仅接纳自定义池内的备份，不混入非自定义节点
                 if (!current.isLive && !isPrimaryRelay && isCustomMode) {
-                    val allowedIncoming = isolatedBackups.filter { isHostInCustomSet(it, customHostSet) }
-                    val allowedExisting = current.backupUrls.filter { isHostInCustomSet(it, customHostSet) }
+                    val allowedIncoming = isolatedBackups.filter {
+                        !BiliAcceleratorCore.isEdgeBoundSignatureUrl(it) && isHostInCustomSet(it, customHostSet)
+                    }
+                    val allowedExisting = current.backupUrls.filter {
+                        !BiliAcceleratorCore.isEdgeBoundSignatureUrl(it) && isHostInCustomSet(it, customHostSet)
+                    }
                     if (isHostInCustomSet(current.primaryUrl, customHostSet)) {
                         val hasMultiVariants = current.synthesizedMirrors
                             .groupingBy { hostKeyOf(it) }.eachCount().values.any { it > 1 }

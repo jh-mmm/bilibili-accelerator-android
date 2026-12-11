@@ -124,6 +124,13 @@ class BtrLiveHostPool(
         return ranked.take(maxOf(1, count)).map { it.key }
     }
 
+    fun isAvailable(host: String): Boolean {
+        val clean = BiliAcceleratorCore.cleanHost(host).lowercase()
+        if (clean.isBlank()) return false
+        val item = health[clean] ?: return true
+        return !item.banned && item.blockedUntil <= System.currentTimeMillis()
+    }
+
     fun unproven(): List<String> {
         val now = System.currentTimeMillis()
         return health.entries

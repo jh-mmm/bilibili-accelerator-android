@@ -60,7 +60,10 @@ object BtrLiveEngine {
         val session: BtrMediaSession,
         val url: String,
         val isSpeculative: Boolean = false,
-        val cacheKey: String = BtrLiveCore.normalizeCacheKey(url)
+        val cacheKey: String = BtrLiveCore.normalizeCacheKey(url),
+        val requestUserAgent: String? = null,
+        val requestReferer: String? = null,
+        val extraHeaders: Map<String, String> = emptyMap()
     )
 
     private class InFlightEntry(
@@ -102,6 +105,7 @@ object BtrLiveEngine {
 
     private class SpeculativeNotReadyException(code: Int) : Exception("HTTP $code speculative miss")
     private class NonPenaltyHttpException(code: Int) : Exception("HTTP $code non-penalty")
+    private class LiveClientDisconnectException(cause: Throwable) : java.io.IOException(cause)
 
     // 按 sessionId 物理隔离直播缓存、在途表、预加载队列及并发计数，避免跨直播间串台与旧房间残留下载
     private val sessionStates = ConcurrentHashMap<String, LiveSessionState>()
@@ -292,7 +296,13 @@ object BtrLiveEngine {
     /**
      * 异步并发探测候选节点有效性（对齐 BTR probeCandidates：Promise.allSettled 并发发送 Range: 0-2047 探测包）
      */
-    fun probeCandidates(session: BtrMediaSession, sampleUrl: String) {
+    fun probeCandidates(
+        session: BtrMediaSession,
+        sampleUrl: String,
+        requestUserAgent: String? = null,
+        requestReferer: String? = null,
+        extraHeaders: Map<String, String> = emptyMap()
+    ) {
         val state = stateFor(session.sessionId)
         if (state.evicted.get()) return
         val pool = session.liveHostPool ?: return
@@ -304,10 +314,11 @@ object BtrLiveEngine {
         }
         if (probeTargets.isEmpty()) return
 
-        val ua = session.userAgent?.takeIf { BtrLocalProxyServer.isUsableClientUserAgent(it) }
+        val ua = requestUserAgent?.takeIf { BtrLocalProxyServer.isUsableClientUserAgent(it) }
+            ?: session.userAgent?.takeIf { BtrLocalProxyServer.isUsableClientUserAgent(it) }
             ?: BtrChunkEngine.resolveDefaultUserAgent()
-        val ref = session.referer
-        val extra = session.extraHeaders
+        val ref = requestReferer ?: session.referer
+        val extra = if (extraHeaders.isNotEmpty()) extraHeaders else session.extraHeaders
         for ((host, probeUrl) in probeTargets) {
             try {
                 probingPool.execute {
@@ -688,8 +699,20 @@ object BtrLiveEngine {
             referer = ref,
             extraHeaders = if (extraHeaders.isNotEmpty()) extraHeaders else session.extraHeaders
         )
-        val call = BtrHttpClient.client.newCall(fallbackReq)
+        val call = BtrHttpClient.liveSegmentClient.newCall(fallbackReq)
         state.activeCalls.add(call)
+        val hasFirstByte = AtomicBoolean(false)
+        val fbTimedOut = AtomicBoolean(false)
+        val fbWatchdog = firstByteWatchdog.schedule(
+            {
+                if (!hasFirstByte.get() && !state.evicted.get()) {
+                    fbTimedOut.set(true)
+                    runCatching { call.cancel() }
+                }
+            },
+            FIRST_BYTE_TIMEOUT_MS,
+            TimeUnit.MILLISECONDS
+        )
         return try {
             call.execute().use { resp ->
                 if (!resp.isSuccessful) {
@@ -707,7 +730,20 @@ object BtrLiveEngine {
                 }
                 val body = resp.body ?: throw Exception("Empty fallback body")
                 val expectedLen = body.contentLength()
-                val bytes = body.bytes()
+                val stream = body.byteStream()
+                val out = ByteArrayOutputStream(expectedLen.toInt().coerceIn(8192, 2 * 1024 * 1024))
+                val buf = ByteArray(16 * 1024)
+                var read: Int
+                while (stream.read(buf).also { read = it } != -1) {
+                    if (read > 0 && hasFirstByte.compareAndSet(false, true)) {
+                        fbWatchdog.cancel(false)
+                    }
+                    out.write(buf, 0, read)
+                }
+                if (fbTimedOut.get()) {
+                    throw TimeoutException("Fallback live segment first-byte timeout")
+                }
+                val bytes = out.toByteArray()
                 if (bytes.isEmpty()) {
                     throw Exception("Fallback request returned 0 bytes")
                 }
@@ -726,6 +762,7 @@ object BtrLiveEngine {
                 segment
             }
         } finally {
+            fbWatchdog.cancel(false)
             state.activeCalls.remove(call)
         }
     }
@@ -750,16 +787,26 @@ object BtrLiveEngine {
         val rawTarget = requestedSubUrl ?: session.primaryUrl
         val originalUrl = BtrLiveCore.unwrapProxyUrl(rawTarget).ifBlank { rawTarget }
         val pool = session.liveHostPool ?: BtrLiveHostPool().also { session.liveHostPool = it }
-        val origHost = BiliAcceleratorCore.cleanHost(BiliAcceleratorCore.parseUri(originalUrl)?.host)
+        val origHost = BiliAcceleratorCore.cleanHost(BiliAcceleratorCore.parseUri(originalUrl)?.host).lowercase()
         val isConfirmedFmp4Session = session.liveMapUrl != null || BtrLiveCore.isLiveSegmentUrl(session.primaryUrl)
-        // 对齐 BTR live-hook.js:440：优先从原始非 P2P 宿主拉取 .m3u8，避免在确认 fMP4 前盲切到 KNOWN_FMP4_HOSTS 导致 HLS-TS 403
-        val candidateHosts = if (origHost.isNotBlank() && !BtrLiveCore.isP2pUrl(originalUrl)) {
+        // 对齐 BTR live-hook.js：origHost 健康可用时优先使用（避免未确认 fMP4 前盲切 HLS-TS）；
+        // 若 origHost 已被拉黑或冷却，优先走 pool.pick(3) 中的健康节点并将 origHost 降级到末尾兜底。
+        val origAvailable = origHost.isNotBlank() && !BtrLiveCore.isP2pUrl(originalUrl) && pool.isAvailable(origHost)
+        val candidateHosts = if (origAvailable) {
             val fallbackHosts = pool.pick(3).filter { h ->
                 h != origHost && (isConfirmedFmp4Session || pool.status().any { it.host == h && it.state == "healthy" })
             }
             (listOf(origHost) + fallbackHosts).distinct()
         } else {
-            pool.pick(3).ifEmpty { listOfNotNull(origHost.takeIf { it.isNotBlank() }) }.distinct()
+            val picked = pool.pick(3).filter { h ->
+                isConfirmedFmp4Session || h == origHost || pool.status().any { it.host == h && it.state == "healthy" }
+            }
+            val ordered = if (origHost.isNotBlank() && !BtrLiveCore.isP2pUrl(originalUrl)) {
+                (picked + listOf(origHost)).distinct()
+            } else {
+                picked.ifEmpty { listOfNotNull(origHost.takeIf { it.isNotBlank() }) }.distinct()
+            }
+            ordered
         }
         val candidateUrls = if (candidateHosts.isNotEmpty()) {
             candidateHosts.mapNotNull { host ->
@@ -791,7 +838,7 @@ object BtrLiveEngine {
                 extraHeaders = effectiveExtra
             )
             val startTime = System.currentTimeMillis()
-            val call = BtrHttpClient.client.newCall(req)
+            val call = BtrHttpClient.liveSegmentClient.newCall(req)
             state.activeCalls.add(call)
             var headersSent = false
             try {
@@ -858,13 +905,26 @@ object BtrLiveEngine {
                             session.liveLastNum.set(parsed.lastNum)
                         }
 
-                        // 探测候选节点
+                        // 探测候选节点（透传当前请求有效头）
                         if (parsed.segments.isNotEmpty()) {
-                            probeCandidates(session, parsed.segments.first().url)
+                            probeCandidates(
+                                session = session,
+                                sampleUrl = parsed.segments.first().url,
+                                requestUserAgent = ua,
+                                requestReferer = ref,
+                                extraHeaders = effectiveExtra
+                            )
                         }
 
                         // 预加载即将消费的分片（最旧优先）+ 预测性预拉取 lastNum + 1
-                        pumpPrefetches(session, parsed.segments, session.liveMapUrl)
+                        pumpPrefetches(
+                            session = session,
+                            segments = parsed.segments,
+                            mapUrl = session.liveMapUrl,
+                            requestUserAgent = ua,
+                            requestReferer = ref,
+                            extraHeaders = effectiveExtra
+                        )
 
                         rewritePlaylistContent(text, effectivePlaylistUrl, session.sessionId, proxyPort)
                     } else {
@@ -1003,7 +1063,15 @@ object BtrLiveEngine {
         return sb.toString()
     }
 
-    private fun enqueuePrefetch(state: LiveSessionState, session: BtrMediaSession, url: String, isSpeculative: Boolean) {
+    private fun enqueuePrefetch(
+        state: LiveSessionState,
+        session: BtrMediaSession,
+        url: String,
+        isSpeculative: Boolean,
+        requestUserAgent: String? = null,
+        requestReferer: String? = null,
+        extraHeaders: Map<String, String> = emptyMap()
+    ) {
         if (state.evicted.get()) return
         val cleanUrl = BtrLiveCore.unwrapProxyUrl(url).ifBlank { url }
         val cacheKey = BtrLiveCore.normalizeCacheKey(cleanUrl)
@@ -1013,7 +1081,17 @@ object BtrLiveEngine {
                 val dropped = state.prefetchQueue.pollFirst() ?: break
                 state.queuedPrefetchUrls.remove(dropped.cacheKey)
             }
-            state.prefetchQueue.offerLast(PrefetchItem(session, cleanUrl, isSpeculative, cacheKey))
+            state.prefetchQueue.offerLast(
+                PrefetchItem(
+                    session = session,
+                    url = cleanUrl,
+                    isSpeculative = isSpeculative,
+                    cacheKey = cacheKey,
+                    requestUserAgent = requestUserAgent,
+                    requestReferer = requestReferer,
+                    extraHeaders = extraHeaders
+                )
+            )
         }
     }
 
@@ -1042,7 +1120,10 @@ object BtrLiveEngine {
                                 url = item.url,
                                 urgent = false,
                                 allow404 = item.isSpeculative,
-                                isSpeculative = item.isSpeculative
+                                isSpeculative = item.isSpeculative,
+                                requestUserAgent = item.requestUserAgent,
+                                requestReferer = item.requestReferer,
+                                extraHeaders = item.extraHeaders
                             )
                             if (item.isSpeculative) {
                                 item.session.liveSpeculativeMisses.set(0)
@@ -1064,7 +1145,14 @@ object BtrLiveEngine {
         }
     }
 
-    private fun pumpPrefetches(session: BtrMediaSession, segments: List<LiveSegment>, mapUrl: String? = null) {
+    private fun pumpPrefetches(
+        session: BtrMediaSession,
+        segments: List<LiveSegment>,
+        mapUrl: String? = null,
+        requestUserAgent: String? = null,
+        requestReferer: String? = null,
+        extraHeaders: Map<String, String> = emptyMap()
+    ) {
         if (segments.isEmpty() && mapUrl.isNullOrBlank()) return
         val state = stateFor(session.sessionId)
         if (state.evicted.get()) return
@@ -1087,7 +1175,10 @@ object BtrLiveEngine {
                                 url = cleanMapUrl,
                                 urgent = false,
                                 allow404 = false,
-                                isSpeculative = false
+                                isSpeculative = false,
+                                requestUserAgent = requestUserAgent,
+                                requestReferer = requestReferer,
+                                extraHeaders = extraHeaders
                             )
                         }
                     } catch (_: Throwable) {
@@ -1105,17 +1196,20 @@ object BtrLiveEngine {
         for (seg in segments) {
             val cleanSegUrl = BtrLiveCore.unwrapProxyUrl(seg.url).ifBlank { seg.url }
             val segKey = BtrLiveCore.normalizeCacheKey(cleanSegUrl)
-            if (segKey.isNotBlank() && !state.segmentCache.containsKey(segKey)) {
-                enqueuePrefetch(state, session, cleanSegUrl, isSpeculative = false)
+            if (segKey.isNotBlank() &&
+                !state.segmentCache.containsKey(segKey) &&
+                !state.inFlightSegments.containsKey(segKey)
+            ) {
+                enqueuePrefetch(state, session, cleanSegUrl, isSpeculative = false, requestUserAgent, requestReferer, extraHeaders)
                 enqueuedReal++
             }
         }
 
-        // 3. 当列表中已有分片全部命中有序缓存时，预测性预取下一序号分片 lastNum + 1（404 不计节点故障，对冲延迟 3*HEDGE_MS）
+        // 3. 当列表中已有分片全部命中有序缓存或在途下载时，预测性预取下一序号分片 lastNum + 1（404 不计节点故障，对冲延迟 3*HEDGE_MS）
         if (enqueuedReal == 0 && segments.isNotEmpty() && session.liveSpeculativeMisses.get() < MAX_SPECULATIVE_MISSES) {
             val nextUrl = BtrLiveCore.guessNextSegmentUrl(segments.last())
             if (!nextUrl.isNullOrBlank()) {
-                enqueuePrefetch(state, session, nextUrl, isSpeculative = true)
+                enqueuePrefetch(state, session, nextUrl, isSpeculative = true, requestUserAgent, requestReferer, extraHeaders)
             }
         }
 
@@ -1249,6 +1343,7 @@ object BtrLiveEngine {
 
         for (candUrl in candidateUrls) {
             if (state.evicted.get()) return false
+            val candHost = BiliAcceleratorCore.cleanHost(BiliAcceleratorCore.parseUri(candUrl)?.host).lowercase()
             val req = buildLiveRequest(
                 url = candUrl,
                 userAgent = effectiveUa,
@@ -1256,14 +1351,19 @@ object BtrLiveEngine {
                 extraHeaders = effectiveExtra,
                 rangeHeader = rangeHeader
             )
-            val call = BtrHttpClient.client.newCall(req)
+            val startTime = System.currentTimeMillis()
+            val call = BtrHttpClient.liveSegmentClient.newCall(req)
             state.activeCalls.add(call)
             var headersSent = false
+            var totalWritten = 0L
             try {
                 call.execute().use { resp ->
                     val code = resp.code
                     if (code != 206 && code != 200 && code != 416) {
                         lastErrorCode = code
+                        if (code != 404 && candHost.isNotBlank()) {
+                            pool?.failure(candHost, 0L)
+                        }
                         return@use
                     }
                     val contentRange = resp.header("Content-Range")
@@ -1298,13 +1398,37 @@ object BtrLiveEngine {
                         val buf = ByteArray(16 * 1024)
                         var read: Int
                         while (inStream.read(buf).also { read = it } != -1) {
-                            clientOut.write(buf, 0, read)
+                            try {
+                                clientOut.write(buf, 0, read)
+                            } catch (ce: java.io.IOException) {
+                                throw LiveClientDisconnectException(ce)
+                            }
+                            totalWritten += read
                         }
                     }
-                    clientOut.flush()
-                    return canKeepAlive
+                    try {
+                        clientOut.flush()
+                    } catch (ce: java.io.IOException) {
+                        throw LiveClientDisconnectException(ce)
+                    }
+                    val bodyComplete = isHeadOnly || code == 416 || contentLength < 0L || totalWritten == contentLength
+                    if (candHost.isNotBlank() && code != 416) {
+                        if (bodyComplete && (isHeadOnly || totalWritten > 0L)) {
+                            val elapsed = maxOf(1.0, (System.currentTimeMillis() - startTime).toDouble())
+                            val bps = if (totalWritten > 0L) (totalWritten * 1000.0) / elapsed else 0.0
+                            pool?.success(candHost, elapsed, bps)
+                        } else if (!bodyComplete) {
+                            pool?.failure(candHost, totalWritten)
+                        }
+                    }
+                    return canKeepAlive && bodyComplete
                 }
+            } catch (_: LiveClientDisconnectException) {
+                return false
             } catch (t: Throwable) {
+                if (candHost.isNotBlank() && !state.evicted.get() && !call.isCanceled()) {
+                    pool?.failure(candHost, totalWritten)
+                }
                 if (headersSent) {
                     Log.i(TAG, "Live ranged segment client write interrupted: ${t.message}")
                     return false
@@ -1499,6 +1623,7 @@ object BtrLiveEngine {
             activeAttempts.add(attemptRecord)
             state.activeCalls.add(call)
             val startTime = System.currentTimeMillis()
+            var wonByThisAttempt = false
 
             try {
                 val resp = call.execute()
@@ -1516,6 +1641,7 @@ object BtrLiveEngine {
                     if (raceFinished.get() || state.evicted.get() || !winnerFuture.complete(candidateWinner)) {
                         runCatching { resp.close() }
                     } else {
+                        wonByThisAttempt = true
                         synchronized(wakeLock) { wakeLock.notifyAll() }
                         activeAttempts.forEach { other ->
                             if (other.call != call && !other.call.isCanceled()) runCatching { other.call.cancel() }
@@ -1544,7 +1670,9 @@ object BtrLiveEngine {
                 }
             } finally {
                 activeAttempts.remove(attemptRecord)
-                state.activeCalls.remove(call)
+                if (!wonByThisAttempt) {
+                    state.activeCalls.remove(call)
+                }
             }
         }
 
@@ -1599,14 +1727,21 @@ object BtrLiveEngine {
         }
 
         state.activeCalls.add(winner.call)
+        var totalBytes = 0L
+        var markedSuccess = false
+        val streamStart = System.currentTimeMillis()
         return try {
             winner.response.use { resp ->
                 val headerBuilder = StringBuilder()
                 headerBuilder.append("HTTP/1.1 200 OK\r\n")
                 headerBuilder.append("Content-Type: ${resp.header("Content-Type") ?: "video/x-flv"}\r\n")
                 headerBuilder.append("Connection: close\r\n\r\n")
-                clientOut.write(headerBuilder.toString().toByteArray(Charsets.US_ASCII))
-                clientOut.flush()
+                try {
+                    clientOut.write(headerBuilder.toString().toByteArray(Charsets.US_ASCII))
+                    clientOut.flush()
+                } catch (ce: java.io.IOException) {
+                    throw LiveClientDisconnectException(ce)
+                }
 
                 if (isHeadOnly) {
                     runCatching { winner.call.cancel() }
@@ -1631,12 +1766,19 @@ object BtrLiveEngine {
 
                 val inStream = resp.body?.byteStream()
                 val buf = ByteArray(32 * 1024)
-                var totalBytes = 0L
-                val streamStart = System.currentTimeMillis()
                 var read = 0
                 while (inStream != null && inStream.read(buf).also { read = it } != -1) {
-                    clientOut.write(buf, 0, read)
-                    clientOut.flush()
+                    if (read > 0 && !markedSuccess) {
+                        markedSuccess = true
+                        val fbMs = maxOf(1.0, (System.currentTimeMillis() - streamStart).toDouble() + winner.connectLatencyMs)
+                        pool.success(winner.host, fbMs, 0.0)
+                    }
+                    try {
+                        clientOut.write(buf, 0, read)
+                        clientOut.flush()
+                    } catch (ce: java.io.IOException) {
+                        throw LiveClientDisconnectException(ce)
+                    }
                     totalBytes += read
                 }
                 if (totalBytes > 0L) {
@@ -1648,7 +1790,21 @@ object BtrLiveEngine {
                 // 响应头写明 Connection: close，必须返回 false 让 BtrLocalProxyServer 立即关闭 Socket
                 false
             }
+        } catch (_: LiveClientDisconnectException) {
+            if (totalBytes > 0L) {
+                val streamElapsed = maxOf(1.0, (System.currentTimeMillis() - streamStart).toDouble())
+                pool.success(winner.host, winner.connectLatencyMs, (totalBytes * 1000.0) / streamElapsed)
+            }
+            false
         } catch (t: Throwable) {
+            if (!state.evicted.get() && !winner.call.isCanceled()) {
+                if (totalBytes > 0L) {
+                    val streamElapsed = maxOf(1.0, (System.currentTimeMillis() - streamStart).toDouble())
+                    pool.success(winner.host, winner.connectLatencyMs, (totalBytes * 1000.0) / streamElapsed)
+                } else {
+                    pool.failure(winner.host, 0L)
+                }
+            }
             Log.i(TAG, "Live FLV stream on ${winner.host} interrupted: ${t.message}")
             false
         } finally {

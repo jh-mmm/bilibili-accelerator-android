@@ -138,7 +138,9 @@ object BtrLocalProxyServer {
         "if-modified-since",
         "if-unmodified-since",
         "user-agent",
-        "referer"
+        "referer",
+        "cookie",
+        "authorization"
     )
 
     internal fun isUsableClientUserAgent(rawUa: String?): Boolean {
@@ -252,12 +254,16 @@ object BtrLocalProxyServer {
                     }
                     if (eofMidHeaders) break
 
-                    // HTTP/1.1 默认启用 Keep-Alive，除非客户端显式请求 Connection: close
-                    val clientConn = headers["connection"]?.lowercase()
+                    // HTTP/1.1 默认启用 Keep-Alive，除非客户端 Connection 头包含 close 令牌（兼容多令牌如 "close, TE"）
+                    val clientConnTokens = headers["connection"]
+                        ?.split(',')
+                        ?.map { it.trim().lowercase() }
+                        ?.filter { it.isNotEmpty() }
+                        .orEmpty()
                     val isHttp11 = httpVersion == "HTTP/1.1"
-                    val shouldKeepAlive = when (clientConn) {
-                        "close" -> false
-                        "keep-alive" -> true
+                    val shouldKeepAlive = when {
+                        "close" in clientConnTokens -> false
+                        "keep-alive" in clientConnTokens -> true
                         else -> isHttp11
                     }
 
@@ -292,6 +298,18 @@ object BtrLocalProxyServer {
                         ?.takeIf { isAllowedReferer(it) }
                         ?: session.referer
                     val reqExtraHeaders = extractForwardableExtraHeaders(headers, session.extraHeaders)
+                    if ((session.referer.isNullOrBlank() && !reqReferer.isNullOrBlank()) ||
+                        (session.extraHeaders.isEmpty() && reqExtraHeaders.isNotEmpty())
+                    ) {
+                        synchronized(session.urlLock) {
+                            if (session.referer.isNullOrBlank() && !reqReferer.isNullOrBlank()) {
+                                session.referer = reqReferer
+                            }
+                            if (session.extraHeaders.isEmpty() && reqExtraHeaders.isNotEmpty()) {
+                                session.extraHeaders = reqExtraHeaders
+                            }
+                        }
+                    }
 
                     val requestPathOnly = path.substringBefore('?')
                     val keepConnectionAlive = if (session.isLive) {

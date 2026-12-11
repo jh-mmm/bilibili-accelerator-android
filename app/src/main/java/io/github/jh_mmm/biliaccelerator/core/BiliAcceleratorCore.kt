@@ -144,8 +144,21 @@ object BiliAcceleratorCore {
     }
 
     /**
+     * 判断主机是否为直播专属官方域名（如 gotcha / live-play / live.bilibili.com），
+     * 严禁将其混入点播 VOD 自定义候选池导致点播 403/404。
+     */
+    fun isLiveOnlyCdnHost(rawHost: String?): Boolean {
+        val host = normalizeHost(rawHost)
+        if (host.isBlank()) return false
+        return host.contains("gotcha") ||
+                host.contains("live-play") ||
+                host == "live.bilibili.com" ||
+                host.endsWith(".live.bilibili.com")
+    }
+
+    /**
      * 校验用户自定义 CDN 池或目标节点是否为合法的 B 站官方 CDN 域名（对齐 BTR normalizeCdnHost）。
-     * 严格拒绝任意第三方域名、IP、MCDN、PCDN、代理节点（proxy-* / 自定义 proxyHost）、调度域名与海外节点，
+     * 严格拒绝任意第三方域名、IP、MCDN、PCDN、代理节点（proxy-* / 自定义 proxyHost）、调度域名、Akamai 与 bstarstatic，
      * 防止在拉流时将含签名的请求泄露到非 B 站服务器或误把中继代理当作普通 CDN 节点。
      */
     fun isValidCustomCdnHost(rawHost: String, configuredProxyHost: String? = null): Boolean {
@@ -158,6 +171,13 @@ object BiliAcceleratorCore {
             return false
         }
         return isBiliCdnHost(host)
+    }
+
+    /**
+     * 校验点播 VOD 专用自定义 CDN 域名（在合法官方 CDN 基础上额外排除直播专属 gotcha/live-play 域名）。
+     */
+    fun isValidCustomVodCdnHost(rawHost: String, configuredProxyHost: String? = null): Boolean {
+        return isValidCustomCdnHost(rawHost, configuredProxyHost) && !isLiveOnlyCdnHost(rawHost)
     }
 
     /**
@@ -211,11 +231,24 @@ object BiliAcceleratorCore {
     fun getEffectiveCdnPool(config: AcceleratorConfig): List<String> {
         val userList = config.customCdnPool
             .map { normalizeHost(it) }
-            .filter { isValidCustomCdnHost(it, config.proxyHost) }
+            .filter { isValidCustomVodCdnHost(it, config.proxyHost) }
             .distinct()
         val basePool = if (userList.isNotEmpty()) userList else CANDIDATE_POOL
         val poolSize = config.btrCdnPoolSize.coerceIn(1, 32)
         return basePool.take(poolSize)
+    }
+
+    /**
+     * 非 BTR 点播智能路由（AutoVodRouter）使用的候选池：
+     * 不受 btrCdnPoolSize 滑块裁切（避免用户调低 btrCdnPoolSize 后切回非 BTR 模式导致候选池缩水），
+     * 若配置了合法 VOD 自定义池则优先使用，否则使用全量 INTERLEAVED_CANDIDATE_POOL（含 upos-tf-all-tx）。
+     */
+    fun getAutoVodCdnPool(config: AcceleratorConfig): List<String> {
+        val userList = config.customCdnPool
+            .map { normalizeHost(it) }
+            .filter { isValidCustomVodCdnHost(it, config.proxyHost) }
+            .distinct()
+        return if (userList.isNotEmpty()) userList else CANDIDATE_POOL
     }
 
     private val HOSTNAME_REGEX = Regex("""^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+(:[0-9]{1,5})?$""")
@@ -368,6 +401,25 @@ object BiliAcceleratorCore {
         "upos-sz-mirror14b.bilivideo.com"
     )
 
+    private val DRM_TECH_TYPE_PARAM_REGEX = Regex("""(?:^|[?&])drm_tech_type=([^&#]+)""", RegexOption.IGNORE_CASE)
+    private val DRM_TYPE_PARAM_REGEX = Regex("""(?:^|[?&])drm_type=([^&#]+)""", RegexOption.IGNORE_CASE)
+    private val INACTIVE_DRM_VALUES = setOf(
+        "0", "false", "non", "none", "no_drm", "none_drm",
+        "unknown", "unknown_drm", "drm_tech_type_unknown",
+        "drm_tech_type_none", "drm_tech_type_non", "unrecognized"
+    )
+
+    private fun isActiveDrmParamValue(raw: String?, isTechType: Boolean): Boolean {
+        val v = raw?.trim()?.lowercase() ?: return false
+        if (v.isEmpty() || v in INACTIVE_DRM_VALUES) return false
+        val num = v.toIntOrNull()
+        if (num != null) {
+            // Bilibili playershared.DrmTechType: 0=UNKNOWN_DRM, 1=NON, 2=FAIR_PLAY, 3=WIDE_VINE
+            return if (isTechType) num >= 2 else num > 0
+        }
+        return true
+    }
+
     /**
      * 识别版权保护/DRM 加密流（Widevine/ChinaDRM/PSSH/UGC付费等）：
      * 这类流需要客户端底层硬件解密管线直接处理，BTR 本地代理无法解密，必须原生直连放行。
@@ -375,9 +427,15 @@ object BiliAcceleratorCore {
     fun hasDrmSignal(url: String): Boolean {
         if (url.isBlank()) return false
         val lower = url.lowercase()
-        return lower.contains("drm_tech_type") ||
-                (lower.contains("drm_type=") && !lower.contains("drm_type=0")) ||
-                lower.contains("bvc-drm") ||
+        val drmTechMatch = DRM_TECH_TYPE_PARAM_REGEX.find(lower)
+        if (drmTechMatch != null && isActiveDrmParamValue(drmTechMatch.groupValues[1], isTechType = true)) {
+            return true
+        }
+        val drmTypeMatch = DRM_TYPE_PARAM_REGEX.find(lower)
+        if (drmTypeMatch != null && isActiveDrmParamValue(drmTypeMatch.groupValues[1], isTechType = false)) {
+            return true
+        }
+        return lower.contains("bvc-drm") ||
                 lower.contains("pssh") ||
                 lower.contains("widevine") ||
                 lower.contains("/drm/") ||
@@ -499,20 +557,36 @@ object BiliAcceleratorCore {
                 clean.endsWith(".mcdn.bilivideo.net")
     }
 
+    private val LIVE_SLOW_EXTRA_REGEX = Regex("""(?:^|[?&])os=(?:mcdn|pcdn)(?:&|$)""", RegexOption.IGNORE_CASE)
+
     /**
      * 判断直播主机是否为慢速/劣质节点（对齐 realzza isSlowLiveHost）
+     * 支持传入完整 URL（保留端口与 Query）或裸 host[:port]。
      */
     fun isSlowLiveHost(hostValue: String, extra: String? = null, portHeuristic: Boolean = true): Boolean {
         if (hostValue.isBlank()) return false
-        val hostOnly = normalizeHost(hostValue)
-        val port = extractPortFromHost(hostValue)
+        val trimmed = hostValue.trim()
+        val parsed = if (trimmed.contains("://") || trimmed.startsWith("//") || trimmed.contains('/')) {
+            parseUri(trimmed)
+        } else null
+        val hostOnly = if (parsed != null) normalizeHost(parsed.host) else normalizeHost(trimmed)
+        val port = when {
+            parsed != null && parsed.port > 0 -> parsed.port
+            else -> extractPortFromHost(trimmed)
+        }
         if (isIpAddress(hostOnly) || isMcdnHost(hostOnly) || isKnownP2pHost(hostOnly)) {
             return true
         }
         if (portHeuristic && port != -1 && port != 80 && port != 443) {
             return true
         }
-        if (!extra.isNullOrBlank() && (extra.contains("os=mcdn", ignoreCase = true) || extra.contains("pcdn", ignoreCase = true))) {
+        if (parsed != null) {
+            val osParam = parsed.queryParam("os")
+            if (osParam.equals("mcdn", ignoreCase = true) || osParam.equals("pcdn", ignoreCase = true)) {
+                return true
+            }
+        }
+        if (!extra.isNullOrBlank() && LIVE_SLOW_EXTRA_REGEX.containsMatchIn(extra)) {
             return true
         }
         return false
@@ -526,8 +600,9 @@ object BiliAcceleratorCore {
         if (rawList.isEmpty()) return rawList
         val kept = rawList.filter { candidate ->
             val parsed = parseUri(candidate)
-            val host = parsed?.host ?: cleanHost(candidate)
-            !isSlowLiveHost(host, parsed?.queryParam?.invoke("extra") ?: candidate, portHeuristic)
+            val extra = parsed?.queryParam?.invoke("extra")
+            val queryPart = candidate.substringAfter('?', "")
+            !isSlowLiveHost(candidate, extra ?: queryPart, portHeuristic)
         }
         return if (kept.isNotEmpty()) kept.distinct() else rawList.distinct()
     }
@@ -945,14 +1020,14 @@ object BiliAcceleratorCore {
         val cleanedTarget = cleanHost(config.targetHost)
         val targetHostOnly = normalizeHost(config.targetHost)
         val effectivePool = getEffectiveCdnPool(config)
-        return if (isValidHost(cleanedTarget) && isValidCustomCdnHost(targetHostOnly, config.proxyHost) &&
+        return if (isValidHost(cleanedTarget) && isValidCustomVodCdnHost(targetHostOnly, config.proxyHost) &&
             (isBiliCdnHost(targetHostOnly) || effectivePool.contains(targetHostOnly) || CANDIDATE_POOL.contains(targetHostOnly))
         ) {
             targetHostOnly
         } else {
             config.customCdnPool
                 .map { normalizeHost(it) }
-                .firstOrNull { isValidCustomCdnHost(it, config.proxyHost) }
+                .firstOrNull { isValidCustomVodCdnHost(it, config.proxyHost) }
                 ?: CANDIDATE_POOL[0]
         }
     }
@@ -986,8 +1061,8 @@ object BiliAcceleratorCore {
             return noChange(original, "already-proxied", isMcdn = true)
         }
 
-        // 0. 解包 .smtcdns.net/.com 商业中继代理 URL（兼容多级子域与点播/直播）
-        val unwrappedProxy = unwrapSmtcdnsUrl(original)
+        // 0. 解包 .smtcdns.net/.com 商业中继代理 URL（兼容多级子域与点播/直播；遵循 blockPcdn 开关）
+        val unwrappedProxy = if (config.blockPcdn) unwrapSmtcdnsUrl(original) else ""
         if (unwrappedProxy.isNotBlank() && unwrappedProxy != original) {
             val unwrappedUri = parseUri(unwrappedProxy)
             val unwrappedHost = normalizeHost(unwrappedUri?.host)
@@ -1044,8 +1119,8 @@ object BiliAcceleratorCore {
                 queryMcdn ||
                 (hasNonDefaultPort && (isBiliFamily || hasBiliMediaSignature || isLive))
 
-        // 1. szbdyd / mountaintoys 调度器：仅在未携带 ?os=mcdn 中继签名且非 /v1/resource/ 时恢复 xy_usource 参数所携带的真实原生 CDN 域名
-        val schedulerHostOnly = extractSchedulerSourceHost(original)
+        // 1. szbdyd / mountaintoys 调度器：仅在开启 blockPcdn 且未携带 ?os=mcdn 中继签名且非 /v1/resource/ 时恢复 xy_usource 参数所携带的真实原生 CDN 域名
+        val schedulerHostOnly = if (config.blockPcdn) extractSchedulerSourceHost(original) else null
         if (schedulerHostOnly != null) {
             val rewritten = parsed.replaceAuthority(schedulerHostOnly)
             val isMountaintoys = hostname == "mountaintoys.cn" || hostname.endsWith(".mountaintoys.cn", ignoreCase = true)
@@ -1172,13 +1247,27 @@ object BiliAcceleratorCore {
         return noChange(original, "ok", isPcdn = isPcdn, isMcdn = false, segmentKey = segKey)
     }
 
+    /**
+     * 识别可直接作为健康官方源使用的媒体 URL（包含干净官方 UPOS 与官方 Akamai 鉴权线路，排除 PCDN/MCDN/调度器/中继/边缘绑定/DRM/试看）。
+     * 与 [isCleanUposDonor] 的区别：Akamai 不可作为跨节点 host-swap 的 Donor，但本身是合法健康的官方主/备线路，不应在 Playinfo 或 pcdn-promote 中被降级或丢弃。
+     */
+    internal fun isUsableOfficialMediaUrl(url: String): Boolean {
+        if (isCleanUposDonor(url)) return true
+        val parsed = parseUri(url) ?: return false
+        val host = normalizeHost(parsed.host)
+        if (host.isBlank() || !isAkamaiHost(host)) return false
+        if (parsed.port != -1 && parsed.port != 80 && parsed.port != 443) return false
+        if (isRelayUrl(url) || isEdgeBoundOsParam(url) || hasDrmSignal(url) || isEpisodePreview(url)) return false
+        return true
+    }
+
     internal fun isCleanUposDonor(url: String, requireUpgcxcode: Boolean = false): Boolean {
         if (url.contains("hdnts=", ignoreCase = true)) return false
         val parsed = parseUri(url) ?: return false
         val host = normalizeHost(parsed.host)
         if (host.isBlank() || isIpAddress(host) || isKnownP2pHost(host) || isMcdnHost(host) ||
             isAkamaiHost(host) || isSchedulerHost(host) || isBcacheHost(host) ||
-            host.endsWith(".bstarstatic.com")
+            isLiveOnlyCdnHost(host) || host.endsWith(".bstarstatic.com")
         ) {
             return false
         }
@@ -1191,7 +1280,8 @@ object BiliAcceleratorCore {
     fun filterAndFillBackupUrls(
         rawList: List<String>,
         config: AcceleratorConfig,
-        onRewrite: ((RewriteResult) -> Unit)? = null
+        onRewrite: ((RewriteResult) -> Unit)? = null,
+        fillBackups: Boolean = true
     ): List<String> {
         if (!config.enabled) return rawList.distinct()
         val isLiveList = rawList.any { isLiveMediaUrl("", it) }
@@ -1199,6 +1289,9 @@ object BiliAcceleratorCore {
         val filtered = mutableListOf<String>()
 
         if (isLiveList) {
+            if (!config.blockPcdn) {
+                return rawList.distinct()
+            }
             // 直播流候选过滤：
             // 1. 若带 xy_usource 则恢复为官方源站
             // 2. 剥离 PCDN / MCDN / 高位端口 / 裸 IP 节点，保留原生官方 CDN (gotcha / live-bvc 等)
@@ -1247,7 +1340,7 @@ object BiliAcceleratorCore {
         // 优先从原始列表中挑选真正干净的官方 UPOS URL 作为 Donor；仅当原始列表全为 /upgcxcode/ PCDN 并已被改写为 UPOS 时才从已改写列表补充
         val donorUrl = rawList.firstOrNull { isCleanUposDonor(it) }
             ?: filtered.firstOrNull { isCleanUposDonor(it, requireUpgcxcode = true) }
-        if (filtered.distinct().size <= 1 && donorUrl != null) {
+        if (fillBackups && filtered.distinct().size <= 1 && donorUrl != null) {
             val existingHosts = filtered.mapNotNull { parseUri(it)?.host?.let { h -> normalizeHost(h) } }.toSet()
             val pool = getEffectiveCdnPool(config)
             val candidates = pool.filter {
