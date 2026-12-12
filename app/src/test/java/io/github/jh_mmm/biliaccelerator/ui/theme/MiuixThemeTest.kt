@@ -15,16 +15,10 @@ class MiuixThemeTest {
 
     // Official Miuix 0.8.8 light/dark palette tokens (avoids loading Java-21 Miuix bytecode on JDK 17 CI)
     private val miuixLightSurfaceContainer = Color(0xFFFFFFFF)
-    private val miuixLightPrimary = Color(0xFF3482FF)
     private val miuixLightOnPrimaryVariant = Color(0xFFAECDFF)
-    private val miuixLightError = Color(0xFFE94634)
-    private val miuixLightOnErrorContainer = Color(0xFF410002)
 
     private val miuixDarkSurfaceContainer = Color(0xFF242424)
-    private val miuixDarkPrimary = Color(0xFF277AF7)
     private val miuixDarkOnPrimaryVariant = Color(0xFF99C7F1)
-    private val miuixDarkError = Color(0xFFF12522)
-    private val miuixDarkOnErrorContainer = Color(0xFFFFDAD6)
 
     private fun relativeLuminance(color: Color): Double {
         fun linear(c: Float): Double {
@@ -78,12 +72,13 @@ class MiuixThemeTest {
     fun lightMiuixSemanticColorsMeetWcagAaContrast() {
         val resolved = resolveMiuixSemanticColors(
             darkTheme = false,
-            surfaceContainer = miuixLightSurfaceContainer,
-            primaryAccent = miuixLightPrimary,
-            onPrimaryVariant = miuixLightOnPrimaryVariant,
-            errorAccent = miuixLightError,
-            onErrorContainer = miuixLightOnErrorContainer
+            onPrimaryVariant = miuixLightOnPrimaryVariant
         )
+
+        assertEquals(Color(0xFFDFFAE4), resolved.activeEffectiveBadgeBg)
+        assertEquals(Color(0xFFFFF2D8), resolved.inactiveBadgeBg)
+        assertEquals(Color(0xFF36D167), resolved.runtimeActiveAccent)
+        assertEquals(Color(0xFFE5A230), resolved.runtimeInactiveAccent)
 
         assertSemanticContrast(
             modeLabel = "Light",
@@ -97,16 +92,14 @@ class MiuixThemeTest {
     fun darkMiuixSemanticColorsBindOfficialRolesAndMeetWcagAaContrast() {
         val resolved = resolveMiuixSemanticColors(
             darkTheme = true,
-            surfaceContainer = miuixDarkSurfaceContainer,
-            primaryAccent = miuixDarkPrimary,
-            onPrimaryVariant = miuixDarkOnPrimaryVariant,
-            errorAccent = miuixDarkError,
-            onErrorContainer = miuixDarkOnErrorContainer
+            onPrimaryVariant = miuixDarkOnPrimaryVariant
         )
 
         assertEquals(miuixDarkOnPrimaryVariant, resolved.brandMetric)
-        assertEquals(miuixDarkOnPrimaryVariant, resolved.activeHeartbeatBadgeText)
-        assertEquals(miuixDarkOnErrorContainer, resolved.inactiveBadgeText)
+        assertEquals(Color(0xFF1A3825), resolved.activeEffectiveBadgeBg)
+        assertEquals(Color(0xFF382D1A), resolved.inactiveBadgeBg)
+        assertEquals(Color(0xFF36D167), resolved.runtimeActiveAccent)
+        assertEquals(Color(0xFFE5A230), resolved.runtimeInactiveAccent)
 
         assertSemanticContrast(
             modeLabel = "Dark",

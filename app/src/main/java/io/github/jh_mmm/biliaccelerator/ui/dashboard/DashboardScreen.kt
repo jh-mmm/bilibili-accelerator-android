@@ -16,9 +16,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -71,18 +71,14 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.ArrowRight
 import top.yukonga.miuix.kmp.icon.basic.Check
 import top.yukonga.miuix.kmp.icon.extended.Copy
-import top.yukonga.miuix.kmp.icon.extended.Ok
 import top.yukonga.miuix.kmp.icon.extended.Refresh
-import top.yukonga.miuix.kmp.icon.extended.Report
-import top.yukonga.miuix.kmp.icon.extended.Timer
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.miuixShape
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
-import top.yukonga.miuix.kmp.basic.HorizontalDivider as MiuixHorizontalDivider
+import top.yukonga.miuix.kmp.basic.CardDefaults as MiuixCardDefaults
 import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
 import java.time.Instant
@@ -315,18 +311,19 @@ private fun RuntimeStatusCard(
     modifier: Modifier = Modifier
 ) {
     val semanticColors = acceleratorSemanticColors()
+    val reducedMotion = isReducedMotionEnabled()
     val clickLabel = stringResource(R.string.status_card_click_label)
+    val isActive = state.isActive
 
-    val badgeBgColor = when (state) {
-        ActivationState.ACTIVE_EFFECTIVE -> semanticColors.activeEffectiveBadgeBg
-        ActivationState.ACTIVE_HEARTBEAT -> semanticColors.activeHeartbeatBadgeBg
-        ActivationState.INACTIVE -> semanticColors.inactiveBadgeBg
+    val container = if (isActive) {
+        semanticColors.activeEffectiveBadgeBg
+    } else {
+        semanticColors.inactiveBadgeBg
     }
-
-    val badgeTextColor = when (state) {
-        ActivationState.ACTIVE_EFFECTIVE -> semanticColors.activeEffectiveBadgeText
-        ActivationState.ACTIVE_HEARTBEAT -> semanticColors.activeHeartbeatBadgeText
-        ActivationState.INACTIVE -> semanticColors.inactiveBadgeText
+    val accent = if (isActive) {
+        semanticColors.runtimeActiveAccent
+    } else {
+        semanticColors.runtimeInactiveAccent
     }
 
     val title = when (state) {
@@ -356,133 +353,69 @@ private fun RuntimeStatusCard(
         }
     }
 
-    val reducedMotion = isReducedMotionEnabled()
-    val statusIcon = when (state) {
-        ActivationState.ACTIVE_EFFECTIVE -> MiuixIcons.Heavy.Ok
-        ActivationState.ACTIVE_HEARTBEAT -> MiuixIcons.Regular.Timer
-        ActivationState.INACTIVE -> MiuixIcons.Regular.Report
-    }
-    val statusBadgeText = when (state) {
-        ActivationState.ACTIVE_EFFECTIVE -> stringResource(R.string.status_badge_in_effect)
-        ActivationState.ACTIVE_HEARTBEAT -> stringResource(R.string.status_badge_active)
-        ActivationState.INACTIVE -> stringResource(R.string.status_badge_inactive)
-    }
-    val iconContainerShape = miuixShape(12.dp)
-    val badgeShape = miuixShape(8.dp)
-
     MiuixCard(
-        onClick = onClick,
         modifier = modifier
             .fillMaxWidth()
             .semantics {
                 onClick(label = clickLabel, action = null)
             },
-        insideMargin = PaddingValues(16.dp),
-        pressFeedbackType = if (reducedMotion) PressFeedbackType.None else PressFeedbackType.Sink
+        colors = MiuixCardDefaults.defaultColors(
+            color = container,
+            contentColor = MiuixTheme.colorScheme.onSurface
+        ),
+        onClick = onClick,
+        showIndication = true,
+        pressFeedbackType = if (reducedMotion) PressFeedbackType.None else PressFeedbackType.Tilt
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.Top
-        ) {
+        Box(Modifier.fillMaxWidth()) {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
-                    .clip(iconContainerShape)
-                    .background(badgeBgColor),
-                contentAlignment = Alignment.Center
+                    .matchParentSize()
+                    .offset(50.dp, 38.dp),
+                contentAlignment = Alignment.BottomEnd
             ) {
                 MiuixIcon(
-                    imageVector = statusIcon,
+                    imageVector = if (isActive) {
+                        StatusIcons.CheckCircleOutline
+                    } else {
+                        StatusIcons.Warning
+                    },
                     contentDescription = null,
-                    tint = badgeTextColor,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(170.dp),
+                    tint = accent
                 )
             }
-
             Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    MiuixText(
-                        text = title,
-                        style = MiuixTheme.textStyles.title4,
-                        fontWeight = FontWeight.Bold,
-                        color = MiuixTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-
-                    Spacer(Modifier.width(8.dp))
-
-                    Box(
-                        modifier = Modifier
-                            .clip(badgeShape)
-                            .background(badgeBgColor)
-                            .padding(horizontal = 9.dp, vertical = 3.dp)
-                    ) {
-                        MiuixText(
-                            text = statusBadgeText,
-                            style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp),
-                            fontWeight = FontWeight.SemiBold,
-                            color = badgeTextColor,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-
+                MiuixText(
+                    text = title,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MiuixTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.height(2.dp))
                 MiuixText(
                     text = summary,
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.8f)
                 )
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
-        MiuixHorizontalDivider()
-        Spacer(Modifier.height(12.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            MiuixText(
-                text = stringResource(
-                    R.string.status_card_meta_format,
-                    snapshot.pcdnBlocked,
-                    snapshot.avoidedHosts.size
-                ),
-                style = MiuixTheme.textStyles.footnote1.copy(
-                    fontFeatureSettings = "tnum"
-                ),
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.weight(1f)
-            )
-            Spacer(Modifier.width(8.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
+                Spacer(Modifier.height(36.dp))
                 MiuixText(
-                    text = stringResource(R.string.status_card_diag_cta),
-                    style = MiuixTheme.textStyles.footnote1,
-                    fontWeight = FontWeight.SemiBold,
-                    color = badgeTextColor,
-                    maxLines = 1,
-                    softWrap = false
-                )
-                MiuixIcon(
-                    imageVector = MiuixIcons.Basic.ArrowRight,
-                    contentDescription = null,
-                    tint = badgeTextColor,
-                    modifier = Modifier.size(width = 10.dp, height = 16.dp)
+                    text = stringResource(
+                        R.string.status_card_meta_format,
+                        snapshot.pcdnBlocked,
+                        snapshot.avoidedHosts.size
+                    ),
+                    style = MiuixTheme.textStyles.body2.copy(
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.8f)
                 )
             }
         }

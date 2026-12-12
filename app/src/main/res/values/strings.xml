@@ -34,12 +34,8 @@
     <string name="status_summary_heartbeat_lsposed">LSPosed 模块就绪 · 处于等待拦截状态</string>
     <string name="status_summary_inactive_no_scope">模块已连接 · 但作用域未勾选哔哩哔哩</string>
     <string name="status_summary_inactive_generic">未检测到框架激活或通信，点击查看排查指引</string>
-    <string name="status_badge_in_effect">已生效</string>
-    <string name="status_badge_active">等待拦截</string>
-    <string name="status_badge_inactive">未激活</string>
     <string name="status_card_click_label">查看模块状态与诊断详情</string>
     <string name="status_card_meta_format">已拦截 %1$d 次 PCDN · 已规避 %2$d 个慢速节点</string>
-    <string name="status_card_diag_cta">诊断详情</string>
     <string name="dashboard_details_title">调度处理概览</string>
     <string name="dashboard_heartbeat_waiting">等待建立</string>
     <string name="dashboard_heartbeat_format">心跳: %1$s</string>

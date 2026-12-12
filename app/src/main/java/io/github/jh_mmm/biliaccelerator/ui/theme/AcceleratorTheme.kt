@@ -22,7 +22,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
@@ -51,10 +50,12 @@ data class AcceleratorSemanticColors(
     val activeHeartbeatBadgeBg: Color,
     val activeHeartbeatBadgeText: Color,
     val inactiveBadgeBg: Color,
-    val inactiveBadgeText: Color
+    val inactiveBadgeText: Color,
+    val runtimeActiveAccent: Color,
+    val runtimeInactiveAccent: Color
 )
 
-// Tuned to maintain >= 4.5:1 WCAG AA text contrast on Miuix cards & tinted badge containers
+// Tuned to maintain >= 4.5:1 WCAG AA text contrast on Miuix cards & HyperEars-aligned status banners
 internal val LightSemanticColors = AcceleratorSemanticColors(
     brandMetric = Color(0xFF1967D2),
     pcdn = Color(0xFFB71C1C),
@@ -64,12 +65,14 @@ internal val LightSemanticColors = AcceleratorSemanticColors(
     moss = Color(0xFF6A1B9A),
     btr = Color(0xFF5E1A8F),
     btrFailover = Color(0xFFA23B00),
-    activeEffectiveBadgeBg = Color(0xFFE3F6E8),
-    activeEffectiveBadgeText = Color(0xFF0B6B36),
-    activeHeartbeatBadgeBg = Color(0xFFE8F1FF),
-    activeHeartbeatBadgeText = Color(0xFF1967D2),
-    inactiveBadgeBg = Color(0xFFFDECEB),
-    inactiveBadgeText = Color(0xFFC5221F)
+    activeEffectiveBadgeBg = Color(0xFFDFFAE4),
+    activeEffectiveBadgeText = Color(0xFF277B46),
+    activeHeartbeatBadgeBg = Color(0xFFDFFAE4),
+    activeHeartbeatBadgeText = Color(0xFF277B46),
+    inactiveBadgeBg = Color(0xFFFFF2D8),
+    inactiveBadgeText = Color(0xFF976100),
+    runtimeActiveAccent = Color(0xFF36D167),
+    runtimeInactiveAccent = Color(0xFFE5A230)
 )
 
 internal val DarkSemanticColors = AcceleratorSemanticColors(
@@ -81,12 +84,14 @@ internal val DarkSemanticColors = AcceleratorSemanticColors(
     moss = Color(0xFFDCA6E8),
     btr = Color(0xFFDCB0FF),
     btrFailover = Color(0xFFFFBA88),
-    activeEffectiveBadgeBg = Color(0xFF1B3B28),
-    activeEffectiveBadgeText = Color(0xFF7CEFA9),
-    activeHeartbeatBadgeBg = Color(0xFF253752),
-    activeHeartbeatBadgeText = Color(0xFF99C7F1),
-    inactiveBadgeBg = Color(0xFF512424),
-    inactiveBadgeText = Color(0xFFFFDAD6)
+    activeEffectiveBadgeBg = Color(0xFF1A3825),
+    activeEffectiveBadgeText = Color(0xFF7CD99A),
+    activeHeartbeatBadgeBg = Color(0xFF1A3825),
+    activeHeartbeatBadgeText = Color(0xFF7CD99A),
+    inactiveBadgeBg = Color(0xFF382D1A),
+    inactiveBadgeText = Color(0xFFEBBE7E),
+    runtimeActiveAccent = Color(0xFF36D167),
+    runtimeInactiveAccent = Color(0xFFE5A230)
 )
 
 val LocalResolvedDarkTheme = staticCompositionLocalOf { false }
@@ -132,46 +137,26 @@ fun resolveAdaptiveHorizontalMargin(maxWidth: Dp): Dp = when {
  */
 internal fun resolveMiuixSemanticColors(
     darkTheme: Boolean,
-    surfaceContainer: Color,
-    primaryAccent: Color,
-    onPrimaryVariant: Color,
-    errorAccent: Color,
-    onErrorContainer: Color
+    onPrimaryVariant: Color
 ): AcceleratorSemanticColors {
     val base = if (darkTheme) DarkSemanticColors else LightSemanticColors
 
     return if (darkTheme) {
-        val tintAlpha = 0.22f
-        base.copy(
-            brandMetric = onPrimaryVariant,
-            activeHeartbeatBadgeBg = primaryAccent.copy(alpha = tintAlpha).compositeOver(surfaceContainer),
-            activeHeartbeatBadgeText = onPrimaryVariant,
-            inactiveBadgeBg = errorAccent.copy(alpha = tintAlpha).compositeOver(surfaceContainer),
-            inactiveBadgeText = onErrorContainer
-        )
+        base.copy(brandMetric = onPrimaryVariant)
     } else {
-        val tintAlpha = 0.10f
-        base.copy(
-            activeHeartbeatBadgeBg = primaryAccent.copy(alpha = tintAlpha).compositeOver(surfaceContainer),
-            inactiveBadgeBg = errorAccent.copy(alpha = tintAlpha).compositeOver(surfaceContainer)
-        )
+        base
     }
 }
 
 /**
- * Resolves accessible (>= 4.5:1 WCAG AA) MIUIX semantic tokens bound to official [MiuixColors]
- * surfaces and container foreground roles (`onPrimaryVariant`, `onErrorContainer`).
+ * Resolves accessible (>= 4.5:1 WCAG AA) MIUIX semantic tokens bound to official [MiuixColors].
  */
 internal fun resolveMiuixSemanticColors(
     darkTheme: Boolean,
     miuixColors: MiuixColors
 ): AcceleratorSemanticColors = resolveMiuixSemanticColors(
     darkTheme = darkTheme,
-    surfaceContainer = miuixColors.surfaceContainer,
-    primaryAccent = miuixColors.primary,
-    onPrimaryVariant = miuixColors.onPrimaryVariant,
-    errorAccent = miuixColors.error,
-    onErrorContainer = miuixColors.onErrorContainer
+    onPrimaryVariant = miuixColors.onPrimaryVariant
 )
 
 @Composable

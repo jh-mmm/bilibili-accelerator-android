@@ -44,10 +44,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.extra.WindowDialog
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Ok
-import top.yukonga.miuix.kmp.icon.extended.Report
-import top.yukonga.miuix.kmp.icon.extended.Timer
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.time.Instant
 import java.time.LocalDateTime
@@ -240,15 +236,16 @@ fun StatusDetailDialog(
         onDismissRequest = onDismiss
     ) {
         val displayData = cachedDisplayData ?: return@WindowDialog
-        val statusColor = when (displayData.state) {
-            ActivationState.ACTIVE_EFFECTIVE -> semanticColors.activeEffectiveBadgeText
-            ActivationState.ACTIVE_HEARTBEAT -> semanticColors.activeHeartbeatBadgeText
-            ActivationState.INACTIVE -> semanticColors.inactiveBadgeText
+        val isActive = displayData.state.isActive
+        val statusColor = if (isActive) {
+            semanticColors.activeEffectiveBadgeText
+        } else {
+            semanticColors.inactiveBadgeText
         }
-        val miuixStatusIcon = when (displayData.state) {
-            ActivationState.ACTIVE_EFFECTIVE -> MiuixIcons.Heavy.Ok
-            ActivationState.ACTIVE_HEARTBEAT -> MiuixIcons.Regular.Timer
-            ActivationState.INACTIVE -> MiuixIcons.Regular.Report
+        val statusIcon = if (isActive) {
+            StatusIcons.CheckCircleOutline
+        } else {
+            StatusIcons.Warning
         }
         val copyButtonText = if (copiedReport) {
             stringResource(R.string.btn_copy_diag_done)
@@ -268,7 +265,7 @@ fun StatusDetailDialog(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     MiuixIcon(
-                        imageVector = miuixStatusIcon,
+                        imageVector = statusIcon,
                         contentDescription = null,
                         tint = statusColor,
                         modifier = Modifier.size(18.dp)
