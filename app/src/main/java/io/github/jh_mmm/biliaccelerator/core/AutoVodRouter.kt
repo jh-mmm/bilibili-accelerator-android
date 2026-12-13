@@ -242,6 +242,7 @@ object AutoVodRouter {
         val estimator = BandwidthEstimator()
         var requests: Int = 0
         var bytes: Long = 0L
+        var lastBandwidthHintAtMs: Long = Long.MIN_VALUE / 2
         val errors: MutableList<Long> = mutableListOf()
         val ttfbs: MutableList<Long> = mutableListOf()
     }
@@ -320,7 +321,7 @@ object AutoVodRouter {
         val switches: MutableList<SwitchRecord> = mutableListOf()
         var stalls: Int = 0
         var lastBufferAheadS: Double = 10.0
-        var pendingStallStartMs: Long? = null
+        var pendingStallToken: Long = 0L
         var pendingStallTask: ScheduledFuture<*>? = null
         var isStalling: Boolean = false
     }
@@ -420,10 +421,11 @@ object AutoVodRouter {
     data class RangeFetchResponse(
         val status: Int,
         val bytes: Int,
-        val durationMs: Long
+        val durationMs: Long,
+        val completed: Boolean = true
     ) {
         val isOk: Boolean
-            get() = (status == 206 || status == 200) && bytes >= 64 * 1024
+            get() = completed && (status == 206 || status == 200) && bytes >= 64 * 1024
     }
 
     class RaceAbortController {
@@ -529,7 +531,7 @@ object AutoVodRouter {
         ): RangeFetchResponse {
             val t0Ns = System.nanoTime()
             if (abortController.isAborted) {
-                return RangeFetchResponse(status = 0, bytes = 0, durationMs = 1L)
+                return RangeFetchResponse(status = 0, bytes = 0, durationMs = 1L, completed = false)
             }
             val expectedBytes = (endByte - startByte + 1L).coerceAtLeast(1L).toInt()
             val client = BtrHttpClient.probeClient.newBuilder()
@@ -575,23 +577,35 @@ object AutoVodRouter {
                 call.execute().use { response ->
                     capturedStatus = response.code
                     val body = response.body
+                    var reachedEnd = false
                     if (body != null && (capturedStatus == 206 || capturedStatus == 200)) {
                         val stream = body.byteStream()
                         val buf = ByteArray(16 * 1024)
                         while (totalRead < expectedBytes && !abortController.isAborted) {
                             val toRead = min(buf.size, expectedBytes - totalRead)
                             val n = stream.read(buf, 0, toRead)
-                            if (n < 0) break
+                            if (n < 0) {
+                                reachedEnd = true
+                                break
+                            }
                             totalRead += n
                             onProgress(totalRead)
                         }
+                        if (totalRead >= expectedBytes && !abortController.isAborted) {
+                            reachedEnd = true
+                        }
                     }
                     val elapsed = ((System.nanoTime() - t0Ns) / 1_000_000L).coerceAtLeast(1L)
-                    RangeFetchResponse(status = capturedStatus, bytes = totalRead, durationMs = elapsed)
+                    RangeFetchResponse(
+                        status = capturedStatus,
+                        bytes = totalRead,
+                        durationMs = elapsed,
+                        completed = reachedEnd && !abortController.isAborted
+                    )
                 }
             } catch (_: Throwable) {
                 val elapsed = ((System.nanoTime() - t0Ns) / 1_000_000L).coerceAtLeast(1L)
-                RangeFetchResponse(status = capturedStatus, bytes = totalRead, durationMs = elapsed)
+                RangeFetchResponse(status = capturedStatus, bytes = totalRead, durationMs = elapsed, completed = false)
             }
         }
     }
@@ -627,10 +641,17 @@ object AutoVodRouter {
                 return false
             }
             val bps = 8000.0 * numBytes.toDouble() / durationMs.toDouble()
+            return sampleWithRate(durationMs, numBytes, bps)
+        }
+
+        fun sampleWithRate(durationMs: Long, countedBytes: Long, bps: Double): Boolean {
+            if (durationMs <= 0L || countedBytes < MIN_SAMPLE_BYTES || !(bps > 0.0)) {
+                return false
+            }
             val weightS = durationMs.toDouble() / 1000.0
             fast.sample(weightS, bps)
             slow.sample(weightS, bps)
-            totalBytes += numBytes
+            totalBytes += countedBytes
             totalMs += durationMs
             return true
         }
@@ -698,7 +719,57 @@ object AutoVodRouter {
         ) {
             return false
         }
-        return BiliAcceleratorCore.isBiliCdnHost(classification.host)
+        return BiliAcceleratorCore.isBiliCdnHost(classification.host) || classification.isAkamai
+    }
+
+    private fun JsonObject.isPreviewContainer(): Boolean {
+        for (key in listOf("is_preview", "isPreview", "preview")) {
+            val elem = get(key) ?: continue
+            if (!elem.isJsonPrimitive) continue
+            val p = elem.asJsonPrimitive
+            if (p.isBoolean && p.asBoolean) return true
+            if (p.isNumber && runCatching { p.asInt }.getOrDefault(0) > 0) return true
+            if (p.isString && (p.asString == "1" || p.asString.equals("true", ignoreCase = true))) return true
+        }
+        return false
+    }
+
+    private fun JsonObject.hasActiveDrmFlag(): Boolean {
+        for (key in listOf("is_drm", "isDrm", "has_drm", "hasDrm")) {
+            val elem = get(key) ?: continue
+            if (!elem.isJsonPrimitive) continue
+            val p = elem.asJsonPrimitive
+            if (p.isBoolean && p.asBoolean) return true
+            if (p.isNumber && runCatching { p.asInt }.getOrDefault(0) > 0) return true
+            if (p.isString && (p.asString == "1" || p.asString.equals("true", ignoreCase = true))) return true
+        }
+        for (key in listOf("drm_tech_type", "drmTechType")) {
+            val elem = get(key) ?: continue
+            if (!elem.isJsonPrimitive) continue
+            val p = elem.asJsonPrimitive
+            val num = if (p.isNumber) runCatching { p.asInt }.getOrNull() else p.asString.trim().toIntOrNull()
+            if (num != null && num >= 2) return true
+            if (num == null && p.isString) {
+                val s = p.asString.trim().lowercase()
+                if (s.isNotEmpty() && s !in setOf("0", "1", "non", "none", "no_drm", "unknown", "unknown_drm", "false")) {
+                    return true
+                }
+            }
+        }
+        for (key in listOf("drm_type", "drmType")) {
+            val elem = get(key) ?: continue
+            if (!elem.isJsonPrimitive) continue
+            val p = elem.asJsonPrimitive
+            val num = if (p.isNumber) runCatching { p.asInt }.getOrNull() else p.asString.trim().toIntOrNull()
+            if (num != null && num > 0) return true
+            if (num == null && p.isString) {
+                val s = p.asString.trim().lowercase()
+                if (s.isNotEmpty() && s !in setOf("0", "non", "none", "no_drm", "unknown", "unknown_drm", "false")) {
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     fun buildTableFromJson(
@@ -713,16 +784,85 @@ object AutoVodRouter {
         val resultObj = rootObj.getAsJsonObjectOrNull("result")
         val videoInfoObj = dataObj?.getAsJsonObjectOrNull("video_info")
             ?: resultObj?.getAsJsonObjectOrNull("video_info")
+            ?: rootObj.getAsJsonObjectOrNull("video_info")
+        val vodInfoObj = dataObj?.getAsJsonObjectOrNull("vod_info")
+            ?: resultObj?.getAsJsonObjectOrNull("vod_info")
+            ?: rootObj.getAsJsonObjectOrNull("vod_info")
+        val playViewBusinessInfo = dataObj?.getAsJsonObjectOrNull("play_view_business_info")
+            ?: resultObj?.getAsJsonObjectOrNull("play_view_business_info")
+            ?: rootObj.getAsJsonObjectOrNull("play_view_business_info")
+        if (listOfNotNull(rootObj, dataObj, resultObj, videoInfoObj, vodInfoObj, playViewBusinessInfo)
+                .any { it.isPreviewContainer() }
+        ) {
+            return null
+        }
         val dashContainers = listOfNotNull(
             dataObj?.getAsJsonObjectOrNull("dash"),
             resultObj?.getAsJsonObjectOrNull("dash"),
             videoInfoObj?.getAsJsonObjectOrNull("dash"),
+            vodInfoObj?.getAsJsonObjectOrNull("dash"),
             rootObj.getAsJsonObjectOrNull("dash")
         ).distinct()
-        if (dashContainers.isEmpty()) return null
+        val streamListContainers = listOfNotNull(videoInfoObj, vodInfoObj, dataObj, resultObj, rootObj).distinct()
+        if (dashContainers.isEmpty() && streamListContainers.none {
+                it.getAsJsonArrayOrNull("stream_list") != null ||
+                    it.getAsJsonArrayOrNull("dash_audio") != null
+            }
+        ) {
+            return null
+        }
 
         val reps = LinkedHashMap<String, VodRepresentation>()
         var detectedCid: String? = null
+
+        fun ingestEntry(kind: String, entry: JsonObject, extraDrmFlag: Boolean = false) {
+            if (extraDrmFlag || entry.hasActiveDrmFlag() || entry.isPreviewContainer()) return
+            val base = entry.getStringOrNull("baseUrl") ?: entry.getStringOrNull("base_url")
+            val backups = mutableListOf<String>()
+            for (bKey in listOf("backupUrl", "backup_url", "backup_url_list")) {
+                entry.getAsJsonArrayOrNull(bKey)?.forEach { bElem ->
+                    val s = if (bElem.isJsonPrimitive && bElem.asJsonPrimitive.isString) bElem.asString else null
+                    if (!s.isNullOrBlank()) backups.add(s)
+                }
+            }
+            val rawUrls = listOfNotNull(base) + backups
+            if (rawUrls.any { BiliAcceleratorCore.hasDrmSignal(it) || BiliAcceleratorCore.isEpisodePreview(it) }) {
+                return
+            }
+            val normalizedUrls = rawUrls.map { u ->
+                val step1 = BiliAcceleratorCore.unwrapSmtcdnsUrl(u).ifBlank { u }
+                BiliAcceleratorCore.extractSchedulerSourceUrl(step1) ?: step1
+            }
+            val key = normalizedUrls.firstNotNullOfOrNull { fileKey(it) } ?: return
+            val rep = reps[key] ?: VodRepresentation(
+                key = key,
+                id = entry.getIntOrNull("id") ?: 0,
+                kind = kind,
+                bandwidth = entry.getLongOrNull("bandwidth") ?: 0L,
+                codecs = entry.getStringOrNull("codecs") ?: ""
+            )
+            val entryBw = entry.getLongOrNull("bandwidth") ?: 0L
+            if (entryBw > rep.bandwidth) rep.bandwidth = entryBw
+            for (u in normalizedUrls) {
+                val h = hostOf(u)
+                if (h.isBlank() || fileKey(u) != key || !isUsable(u)) continue
+                val existing = rep.urls[h]
+                if (existing == null) {
+                    rep.urls[h] = u
+                    rep.issued.add(h)
+                } else if (existing != u) {
+                    val oldDl = BiliAcceleratorCore.extractUrlDeadlineSeconds(existing)
+                    val newDl = BiliAcceleratorCore.extractUrlDeadlineSeconds(u)
+                    if ((newDl > 0L && newDl > oldDl) || (oldDl == 0L && newDl == 0L)) {
+                        rep.urls[h] = u
+                    }
+                }
+            }
+            reps[key] = rep
+            if (detectedCid == null) {
+                detectedCid = cidOf(key)
+            }
+        }
 
         for (dash in dashContainers) {
             val groups = mutableListOf<Pair<String, JsonArray?>>()
@@ -731,49 +871,42 @@ object AutoVodRouter {
             dash.getAsJsonObjectOrNull("dolby")?.getAsJsonArrayOrNull("audio")?.let {
                 groups.add("audio" to it)
             }
-            dash.getAsJsonObjectOrNull("flac")?.getAsJsonObjectOrNull("audio")?.let { single ->
-                val arr = JsonArray().apply { add(single) }
-                groups.add("audio" to arr)
+            dash.getAsJsonObjectOrNull("flac")?.let { flacObj ->
+                flacObj.getAsJsonObjectOrNull("audio")?.let { single ->
+                    groups.add("audio" to JsonArray().apply { add(single) })
+                }
+                flacObj.getAsJsonArrayOrNull("audio")?.let { arr ->
+                    groups.add("audio" to arr)
+                }
             }
             for ((kind, arr) in groups) {
                 if (arr == null) continue
                 for (elem in arr) {
                     if (!elem.isJsonObject) continue
-                    val entry = elem.asJsonObject
-                    val base = entry.getStringOrNull("baseUrl") ?: entry.getStringOrNull("base_url")
-                    val backups = mutableListOf<String>()
-                    for (bKey in listOf("backupUrl", "backup_url")) {
-                        entry.getAsJsonArrayOrNull(bKey)?.forEach { bElem ->
-                            val s = if (bElem.isJsonPrimitive && bElem.asJsonPrimitive.isString) bElem.asString else null
-                            if (!s.isNullOrBlank()) backups.add(s)
-                        }
-                    }
-                    val rawUrls = listOfNotNull(base) + backups
-                    val normalizedUrls = rawUrls.map { u ->
-                        val step1 = BiliAcceleratorCore.unwrapSmtcdnsUrl(u).ifBlank { u }
-                        BiliAcceleratorCore.extractSchedulerSourceUrl(step1) ?: step1
-                    }
-                    val key = normalizedUrls.firstNotNullOfOrNull { fileKey(it) } ?: continue
-                    val rep = reps[key] ?: VodRepresentation(
-                        key = key,
-                        id = entry.getIntOrNull("id") ?: 0,
-                        kind = kind,
-                        bandwidth = entry.getLongOrNull("bandwidth") ?: 0L,
-                        codecs = entry.getStringOrNull("codecs") ?: ""
-                    )
-                    for (u in normalizedUrls) {
-                        val h = hostOf(u)
-                        if (h.isBlank() || fileKey(u) != key || !isUsable(u)) continue
-                        if (!rep.urls.containsKey(h)) {
-                            rep.urls[h] = u
-                            rep.issued.add(h)
-                        }
-                    }
-                    reps[key] = rep
-                    if (detectedCid == null) {
-                        detectedCid = cidOf(key)
-                    }
+                    ingestEntry(kind, elem.asJsonObject)
                 }
+            }
+        }
+
+        for (container in streamListContainers) {
+            container.getAsJsonArrayOrNull("stream_list")?.forEach { streamElem ->
+                if (!streamElem.isJsonObject) return@forEach
+                val streamObj = streamElem.asJsonObject
+                val streamInfo = streamObj.getAsJsonObjectOrNull("stream_info")
+                if (streamInfo?.isPreviewContainer() == true) return@forEach
+                val streamDrm = streamInfo?.hasActiveDrmFlag() == true
+                streamObj.getAsJsonObjectOrNull("dash_video")?.let { dv ->
+                    ingestEntry("video", dv, extraDrmFlag = streamDrm)
+                }
+            }
+            container.getAsJsonArrayOrNull("dash_audio")?.forEach { elem ->
+                if (elem.isJsonObject) ingestEntry("audio", elem.asJsonObject)
+            }
+            container.getAsJsonObjectOrNull("dolby")?.getAsJsonArrayOrNull("audio")?.forEach { elem ->
+                if (elem.isJsonObject) ingestEntry("audio", elem.asJsonObject)
+            }
+            container.getAsJsonObjectOrNull("loss_less_item")?.getAsJsonObjectOrNull("audio")?.let { audioObj ->
+                ingestEntry("audio", audioObj)
             }
         }
         if (reps.isEmpty()) return null
@@ -794,6 +927,9 @@ object AutoVodRouter {
                 !candidateUrl.isNullOrBlank() && BiliAcceleratorCore.isCleanUposDonor(candidateUrl)
             }
             ?.let { rep.urls[it] }
+            ?: rep.urls.values.firstOrNull { candidateUrl ->
+                candidateUrl.isNotBlank() && BiliAcceleratorCore.isCleanUposDonor(candidateUrl)
+            }
             ?: return null
         val parsed = BiliAcceleratorCore.parseUri(donorSource) ?: return null
         return parsed.replaceAuthority(targetHost)
@@ -835,7 +971,10 @@ object AutoVodRouter {
         requiredBps: Double,
         bufferAheadS: Double
     ): StuckVerdict? {
-        if (req == null || req.total < STUCK_MIN_FRAGMENT_BYTES || !(requiredBps > 0.0)) {
+        if (req == null || !(requiredBps > 0.0)) {
+            return null
+        }
+        if (req.total in 0L until STUCK_MIN_FRAGMENT_BYTES) {
             return null
         }
         val bufferMs = max(0.0, bufferAheadS) * 1000.0
@@ -845,6 +984,9 @@ object AutoVodRouter {
             if (waited >= STUCK_NO_FIRST_BYTE_MS && bufferAheadS < STUCK_URGENT_BUFFER_S) {
                 return StuckVerdict(reason = "no-first-byte", waitedMs = waited)
             }
+            return null
+        }
+        if (req.total < STUCK_MIN_FRAGMENT_BYTES) {
             return null
         }
         val transferMs = nowMs - firstByteAt
@@ -1192,7 +1334,7 @@ object AutoVodRouter {
             for (s in sessions.values) {
                 s.pendingStallTask?.cancel(false)
                 s.pendingStallTask = null
-                s.pendingStallStartMs = null
+                s.pendingStallToken = 0L
             }
             sessions.clear()
             currentSession = null
@@ -1297,8 +1439,8 @@ object AutoVodRouter {
             ?: playinfoTrack?.fileKey?.takeIf { it.isNotBlank() }
             ?: BiliAcceleratorCore.parseUri(recovered)?.path?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
             ?: return null
-        val cid = playinfoTrack?.cid?.takeIf { it > 0L }?.toString()
-            ?: cidOf(fKey)
+        val cid = cidOf(fKey)
+            ?: playinfoTrack?.cid?.takeIf { it > 0L }?.toString()
             ?: playinfoTrack?.pathKey?.takeIf { it.isNotBlank() }
             ?: fKey
         return cid to fKey
@@ -1315,7 +1457,7 @@ object AutoVodRouter {
                     val evicted = sessions.remove(oldestKey)
                     evicted?.pendingStallTask?.cancel(false)
                     evicted?.pendingStallTask = null
-                    evicted?.pendingStallStartMs = null
+                    evicted?.pendingStallToken = 0L
                 }
             }
         }
@@ -1403,16 +1545,38 @@ object AutoVodRouter {
         val table = buildTableFromJson(jsonText) { isUsableVodUrl(it, autoCfg) } ?: return
         synchronized(stateLock) {
             val session = getOrCreateSessionLocked(table.cid)
+            val videoCountInTable = table.reps.values.count { it.kind == "video" && it.bandwidth > 0L }
             for ((k, rep) in table.reps) {
                 val existing = session.table.reps[k]
-                if (existing != null && rep.bandwidth <= 0L && existing.bandwidth > 0L) {
-                    rep.bandwidth = existing.bandwidth
+                val targetRep = if (existing == null) {
+                    session.table.reps[k] = rep
+                    rep
+                } else {
+                    if (rep.bandwidth > existing.bandwidth) {
+                        existing.bandwidth = rep.bandwidth
+                    }
+                    for ((h, u) in rep.urls) {
+                        val oldUrl = existing.urls[h]
+                        if (oldUrl == null) {
+                            existing.urls[h] = u
+                            if (!existing.issued.contains(h)) {
+                                existing.issued.add(h)
+                            }
+                        } else if (oldUrl != u) {
+                            val oldDl = BiliAcceleratorCore.extractUrlDeadlineSeconds(oldUrl)
+                            val newDl = BiliAcceleratorCore.extractUrlDeadlineSeconds(u)
+                            if ((newDl > 0L && newDl > oldDl) || (oldDl == 0L && newDl == 0L)) {
+                                existing.urls[h] = u
+                            }
+                        }
+                    }
+                    existing
                 }
-                session.table.reps[k] = rep
-                if (rep.kind == "video" && rep.bandwidth > 0L) {
-                    val isSelected = session.lastVideoKey == k
-                    if (isSelected || !session.hasExplicitRequiredBps) {
-                        updateSessionRequiredBpsLocked(session, rep.bandwidth.toDouble(), isSelectedTrack = isSelected)
+                if (targetRep.kind == "video" && targetRep.bandwidth > 0L) {
+                    if (session.lastVideoKey == k) {
+                        updateSessionRequiredBpsLocked(session, targetRep.bandwidth.toDouble(), isSelectedTrack = true)
+                    } else if (session.lastVideoKey == null && videoCountInTable == 1) {
+                        updateSessionRequiredBpsLocked(session, targetRep.bandwidth.toDouble(), isSelectedTrack = false)
                     }
                 }
             }
@@ -1426,6 +1590,15 @@ object AutoVodRouter {
         if (entries.isEmpty()) return
         val autoCfg = effectiveRewriteConfig(config)
         synchronized(stateLock) {
+            val videoFileKeysByCid = HashMap<String, MutableSet<String>>()
+            for (entry in entries) {
+                if (entry.hasDrm || entry.isPreview || entry.isAudio || entry.primaryUrl.isBlank()) continue
+                if (BiliAcceleratorCore.isLiveMediaUrl("", entry.primaryUrl)) continue
+                val keyPair = sessionKeyAndFileKey(entry.primaryUrl, entry) ?: continue
+                if (entry.bandwidth > 0L) {
+                    videoFileKeysByCid.getOrPut(keyPair.first) { HashSet() }.add(keyPair.second)
+                }
+            }
             for (entry in entries) {
                 if (entry.hasDrm || entry.isPreview || entry.primaryUrl.isBlank()) continue
                 if (BiliAcceleratorCore.isLiveMediaUrl("", entry.primaryUrl)) continue
@@ -1441,12 +1614,16 @@ object AutoVodRouter {
                     config = autoCfg,
                     updateLastVideoKey = false
                 )
+                if (entry.size > 0L) {
+                    session.fileSizes[fKey] = entry.size
+                }
                 if (entry.bandwidth > 0L) {
                     rep.bandwidth = max(rep.bandwidth, entry.bandwidth)
                     if (!entry.isAudio) {
-                        val isSelected = session.lastVideoKey == fKey
-                        if (isSelected || !session.hasExplicitRequiredBps) {
-                            updateSessionRequiredBpsLocked(session, rep.bandwidth.toDouble(), isSelectedTrack = isSelected)
+                        if (session.lastVideoKey == fKey) {
+                            updateSessionRequiredBpsLocked(session, rep.bandwidth.toDouble(), isSelectedTrack = true)
+                        } else if (session.lastVideoKey == null && (videoFileKeysByCid[cid]?.size ?: 0) == 1) {
+                            updateSessionRequiredBpsLocked(session, rep.bandwidth.toDouble(), isSelectedTrack = false)
                         }
                     }
                 }
@@ -1585,7 +1762,11 @@ object AutoVodRouter {
         val isSchedulerUnwrap = baseResult.reason == "szbdyd-source" || baseResult.reason == "mountaintoys-source"
         val cleanOfficialBackup = if (
             !isSchedulerUnwrap &&
-            (baseResult.changed || baseResult.isPcdn || baseResult.isMcdn || BiliAcceleratorCore.isRelayUrl(originalUrl))
+            (baseResult.changed ||
+                (baseResult.isPcdn && config.blockPcdn) ||
+                baseResult.isMcdn ||
+                BiliAcceleratorCore.isRelayUrl(originalUrl, config.proxyHost) ||
+                BiliAcceleratorCore.isEdgeBoundSignatureUrl(originalUrl))
         ) {
             findPromotableCleanBackup(originalUrl, rawBackups, playinfoTrack, nowMs / 1000L)
         } else {
@@ -1611,6 +1792,7 @@ object AutoVodRouter {
                     finalUrl = cleanOfficialBackup,
                     targetHost = promotedHost,
                     reason = "pcdn-promote",
+                    isPcdn = true,
                     isMcdn = false
                 )
             } else {
@@ -1655,7 +1837,7 @@ object AutoVodRouter {
 
             // 若 session 已经通过竞速选出了更优的 activeHost / detourHost，且当前流可安全换源到该节点，则路由至竞速获胜节点
             val routedTarget = resolveRoutedTargetHostLocked(session, nowMs)
-            if (routedTarget != null && !BiliAcceleratorCore.isRelayUrl(candidateBaseUrl)) {
+            if (routedTarget != null && !BiliAcceleratorCore.isRelayUrl(candidateBaseUrl, config.proxyHost)) {
                 val (targetHost, switchReason) = routedTarget
                 val swappedUrl = urlFor(rep, targetHost)
                 if (!swappedUrl.isNullOrBlank()) {
@@ -1689,6 +1871,7 @@ object AutoVodRouter {
                 finalUrl = cleanOfficialBackup,
                 targetHost = promotedHost,
                 reason = "pcdn-promote",
+                isPcdn = true,
                 isMcdn = false
             )
         }
@@ -1760,6 +1943,8 @@ object AutoVodRouter {
         synchronized(stateLock) {
             val session = getOrCreateSessionLocked(cid)
             val rep = session.table.reps.getOrPut(fKey) { VodRepresentation(key = fKey, kind = kind) }
+            val knownTotal = if (resolvedTotal > 0L) resolvedTotal else (session.fileSizes[fKey]?.takeIf { it > 0L } ?: -1L)
+            val effectiveEndByte = if (endByte >= 0L) endByte else if (knownTotal > 0L) startByte + knownTotal - 1L else -1L
             registerTrackUrlsLocked(
                 session = session,
                 fKey = fKey,
@@ -1776,8 +1961,8 @@ object AutoVodRouter {
                 kind = kind,
                 host = host,
                 startByte = startByte,
-                endByte = endByte,
-                totalBytes = resolvedTotal,
+                endByte = effectiveEndByte,
+                totalBytes = knownTotal,
                 startedAtMs = nowMs,
                 retry = isRetry
             )
@@ -1841,7 +2026,8 @@ object AutoVodRouter {
         aborted: Boolean = false,
         bufferAheadS: Double = 10.0,
         config: AcceleratorConfig = AcceleratorConfig(enableBtr = false),
-        nowMs: Long = clock()
+        nowMs: Long = clock(),
+        deliberateCancel: Boolean = false
     ): EvaluationVerdict? {
         val outcome: Pair<EvaluationVerdict?, RacePlan?>
         synchronized(stateLock) {
@@ -1850,6 +2036,9 @@ object AutoVodRouter {
             session.inflight.remove(handle)
             session.lastBufferAheadS = max(0.0, bufferAheadS)
 
+            if (deliberateCancel) {
+                return null
+            }
             val missedDeadline = aborted && handle.firstByteAtMs == null && (nowMs - handle.startedAtMs) >= 1800L
             if (aborted && !missedDeadline) {
                 return null
@@ -1913,7 +2102,7 @@ object AutoVodRouter {
         nowMs: Long = clock(),
         advanceByteOffset: Boolean = false
     ): EvaluationVerdict? {
-        if (durationMs <= 0L || bytes <= 0L) return null
+        if (durationMs <= 0L || bytes <= 0L || !shouldUseAutoRouting(config)) return null
         val outcome: Pair<EvaluationVerdict?, RacePlan?>
         synchronized(stateLock) {
             val session = resolveTargetSessionLocked(urlOrHost, createIfMissing = urlOrHost.contains("://")) ?: return null
@@ -1925,7 +2114,9 @@ object AutoVodRouter {
             if (session.assignedHost == null) {
                 session.assignedHost = host
             }
-            session.lastHost = host
+            if (session.activeHost == null) {
+                session.lastHost = host
+            }
 
             val stats = hostStatsLocked(session, host)
             stats.requests += 1
@@ -1958,7 +2149,8 @@ object AutoVodRouter {
         bufferAheadS: Double = 0.0,
         config: AcceleratorConfig = AcceleratorConfig(enableBtr = false),
         nowMs: Long = clock(),
-        immediate: Boolean = false
+        immediate: Boolean = false,
+        configProvider: (() -> AcceleratorConfig)? = null
     ): Boolean {
         if (!shouldUseAutoRouting(config) || !config.stallRecovery) return false
         var immediatePlan: RacePlan? = null
@@ -1969,7 +2161,8 @@ object AutoVodRouter {
             session.lastBufferAheadS = clampedBuf
             session.pendingStallTask?.cancel(false)
             session.pendingStallTask = null
-            session.pendingStallStartMs = null
+            session.pendingStallToken += 1L
+            val token = session.pendingStallToken
 
             val graceMs = if (immediate) 0L else stallGraceMsForTesting
             if (graceMs <= 0L) {
@@ -1985,11 +2178,11 @@ object AutoVodRouter {
                 immediatePlan = plan
                 triggeredOrScheduled = verdict != null
             } else {
-                session.pendingStallStartMs = nowMs
                 session.pendingStallTask = scheduler.schedule(
                     {
                         raceExecutor.execute {
-                            handleStallGraceTimeout(session, expectedStartMs = nowMs, config = config)
+                            val latestCfg = configProvider?.invoke() ?: config
+                            handleStallGraceTimeout(session, expectedToken = token, config = latestCfg)
                         }
                     },
                     graceMs,
@@ -2012,11 +2205,11 @@ object AutoVodRouter {
     ): Boolean {
         synchronized(stateLock) {
             val session = resolveTargetSessionLocked(urlOrHost, createIfMissing = false) ?: return false
-            val hadPending = session.pendingStallTask != null || session.pendingStallStartMs != null
+            val hadPending = session.pendingStallTask != null
             val wasStalling = session.isStalling
             session.pendingStallTask?.cancel(false)
             session.pendingStallTask = null
-            session.pendingStallStartMs = null
+            session.pendingStallToken += 1L
             session.isStalling = false
             return hadPending || wasStalling
         }
@@ -2024,14 +2217,14 @@ object AutoVodRouter {
 
     private fun handleStallGraceTimeout(
         session: VodRoutingSession,
-        expectedStartMs: Long,
+        expectedToken: Long,
         config: AcceleratorConfig
     ) {
+        if (!shouldUseAutoRouting(config) || !config.stallRecovery) return
         var plan: RacePlan? = null
         synchronized(stateLock) {
-            if (session.pendingStallStartMs != expectedStartMs) return
+            if (session.pendingStallToken != expectedToken) return
             if (sessions[session.cid] !== session) return
-            session.pendingStallStartMs = null
             session.pendingStallTask = null
             session.isStalling = true
             session.stalls += 1
@@ -2116,29 +2309,43 @@ object AutoVodRouter {
         nowMs: Long = clock()
     ) {
         if (kbps <= 0 || !shouldUseAutoRouting(config)) return
-        val bytesPerSec = (kbps.toLong() * 1000L) / 8L
-        val sampleBytes: Long
-        val sampleDurationMs: Long
-        if (bytesPerSec >= MIN_SAMPLE_BYTES) {
-            sampleBytes = bytesPerSec
-            sampleDurationMs = 1000L
-        } else {
-            // 低速限流 (< 128 kbps) 时按等速率缩放采样窗口，确保 EWMA 能正确捕捉严重降速而不被 MIN_SAMPLE_BYTES 静默丢弃
-            sampleBytes = MIN_SAMPLE_BYTES
-            sampleDurationMs = ((MIN_SAMPLE_BYTES * 8000L) / (kbps.toLong() * 1000L)).coerceIn(1000L, 10_000L)
+        val bps = kbps.toDouble() * 1000.0
+        val outcome: Pair<EvaluationVerdict?, RacePlan?>
+        synchronized(stateLock) {
+            val session = resolveTargetSessionLocked(urlOrHost, createIfMissing = false) ?: return
+            val host = resolveHostFromUrlOrHost(urlOrHost, session) ?: return
+            if (session.assignedHost == null) {
+                session.assignedHost = host
+            }
+            if (session.activeHost == null) {
+                session.lastHost = host
+            }
+            val stats = hostStatsLocked(session, host)
+            val prevAt = stats.lastBandwidthHintAtMs
+            val dtMs = if (prevAt > 0L && nowMs > prevAt && (nowMs - prevAt) in 250L..2500L) {
+                nowMs - prevAt
+            } else {
+                1000L
+            }
+            stats.lastBandwidthHintAtMs = nowMs
+            val actualBytes = ((bps * dtMs.toDouble()) / 8000.0).toLong().coerceAtLeast(1L)
+            val countedBytes = max(actualBytes, MIN_SAMPLE_BYTES)
+            stats.requests += 1
+            stats.bytes += actualBytes
+            // 使用真实间隔 dtMs 作为 EWMA 权重与累计时长，避免单次低速回调构造 10s 假时长直接击穿 SHORTFALL_MIN_MS
+            stats.estimator.sampleWithRate(durationMs = dtMs, countedBytes = countedBytes, bps = bps)
+            if (actualBytes >= STUCK_MIN_FRAGMENT_BYTES) {
+                session.measured.add(host)
+            }
+            outcome = evaluateAndPrepareRaceLocked(
+                session = session,
+                bufferAheadS = session.lastBufferAheadS,
+                playerStalling = false,
+                config = config,
+                nowMs = nowMs
+            )
         }
-        val bufferAhead = synchronized(stateLock) {
-            resolveTargetSessionLocked(urlOrHost, createIfMissing = false)?.lastBufferAheadS
-        } ?: return
-        reportTransferSample(
-            urlOrHost = urlOrHost.orEmpty(),
-            durationMs = sampleDurationMs,
-            bytes = sampleBytes,
-            bufferAheadS = bufferAhead,
-            config = config,
-            nowMs = nowMs,
-            advanceByteOffset = false
-        )
+        outcome.second?.let { executeRacePlan(it) }
     }
 
     /**
@@ -2191,7 +2398,7 @@ object AutoVodRouter {
                 return false
             }
             val inflightHandle = session.inflight.firstOrNull {
-                it.kind == "video" && it.totalBytes >= STUCK_MIN_FRAGMENT_BYTES
+                it.kind == "video" && (it.totalBytes < 0L || it.totalBytes >= STUCK_MIN_FRAGMENT_BYTES)
             }
             plan = prepareRaceLocked(session, "manual", inflightHandle, config, nowMs)
         }
@@ -2215,17 +2422,18 @@ object AutoVodRouter {
                 val isAudio = BiliAcceleratorCore.isAudioTrack(urlOrHost)
                 val h = hostOf(urlOrHost)
                 if (h.isNotBlank()) {
+                    val allowIssued = s.table.reps[keyPair.second]?.issued?.isEmpty() != false
                     registerTrackUrlsLocked(
                         session = s,
                         fKey = keyPair.second,
                         urls = listOf(urlOrHost),
                         isAudio = isAudio,
                         config = AcceleratorConfig(enableBtr = false),
-                        allowAddIssued = false
+                        allowAddIssued = allowIssued
                     )
                     if (!isAudio) {
                         if (s.assignedHost == null) s.assignedHost = h
-                        s.lastHost = h
+                        if (s.activeHost == null) s.lastHost = h
                     }
                 }
                 if (!isAudio) {
@@ -2280,16 +2488,22 @@ object AutoVodRouter {
                     retry = h.retry
                 )
             }
+        val recentErrs = recentErrorsCountLocked(stats, nowMs)
+        val effectiveRequiredBps = when {
+            session.hasExplicitRequiredBps -> session.requiredBps
+            playerStalling || recentErrs >= ERROR_LIMIT -> session.requiredBps
+            else -> 0.0
+        }
         val verdict = evaluate(
             EvaluationInput(
                 nowMs = nowMs,
-                requiredBps = session.requiredBps,
+                requiredBps = effectiveRequiredBps,
                 bufferAheadS = bufferAheadS,
                 inflight = inflightSnapshots,
                 estimateBps = stats.estimator.estimate(),
                 measuredBytes = stats.estimator.bytes(),
                 measuredMs = stats.estimator.ms(),
-                recentErrors = recentErrorsCountLocked(stats, nowMs),
+                recentErrors = recentErrs,
                 playerStalling = playerStalling
             )
         ) ?: return null to null
@@ -2362,7 +2576,6 @@ object AutoVodRouter {
             session.table.reps[key]?.takeIf { it.urls.isNotEmpty() }?.let { return it }
         }
         return session.table.reps.values.firstOrNull { it.kind == "video" && it.urls.isNotEmpty() }
-            ?: session.table.reps.values.firstOrNull { it.urls.isNotEmpty() }
     }
 
     private fun prepareRaceLocked(
@@ -2381,7 +2594,7 @@ object AutoVodRouter {
         var startByte = when {
             stuckHandle != null -> stuckHandle.startByte
             session.ends[rep.key] != null && (session.ends[rep.key] ?: -1L) >= 0L -> (session.ends[rep.key] ?: -1L) + 1L
-            session.ends[rep.key] == null && session.estimatedPositionMs > 2000L && session.requiredBps > 0.0 -> {
+            session.ends[rep.key] == null && session.hasExplicitRequiredBps && session.estimatedPositionMs > 2000L && session.requiredBps > 0.0 -> {
                 // 避免所有竞速都落到热门缓存字节 0，根据播放进度与码率估算当前冷字节偏移（若越界 HTTP 416 会自动重置回 0）
                 ((session.estimatedPositionMs.toDouble() / 1000.0) * (session.requiredBps / 8.0)).toLong().coerceAtLeast(0L)
             }
@@ -2620,7 +2833,12 @@ object AutoVodRouter {
                         )
                     }
                 } catch (_: Throwable) {
-                    RangeFetchResponse(status = 0, bytes = state.bytes, durationMs = max(1L, clock() - plan.raceStartClockMs))
+                    RangeFetchResponse(
+                        status = 0,
+                        bytes = state.bytes,
+                        durationMs = max(1L, clock() - plan.raceStartClockMs),
+                        completed = false
+                    )
                 } finally {
                     timeoutTask.cancel(false)
                 }
@@ -2632,7 +2850,8 @@ object AutoVodRouter {
                     state.status = resp.status
                     state.bytes = resp.bytes
                     state.ms = if (resp.durationMs > 0L) resp.durationMs else elapsed
-                    state.ok = !state.cut && (resp.status == 206 || resp.status == 200) && resp.bytes >= minOkBytes
+                    state.ok = !state.cut && resp.completed && !state.abortController.isAborted &&
+                        (resp.status == 206 || resp.status == 200) && resp.bytes >= minOkBytes
                     state.settled = true
                     remaining -= 1
 
@@ -2845,8 +3064,14 @@ object AutoVodRouter {
                 trigger = "$trigger-detour"
             )
         } else {
-            session.cooldownMs = nextCooldown("none", 0, session.cooldownMs)
-            session.nextRaceAtMs = nowMs + session.cooldownMs
+            val all416 = results.isNotEmpty() && results.all { it.status == 416 }
+            if (all416) {
+                // 仅因估算字节偏移越界返回 416（learnFromRaceLocked 已将 ends 重置为 -1），不施加 15s~120s 退避冷却
+                session.nextRaceAtMs = nowMs + 1000L
+            } else {
+                session.cooldownMs = nextCooldown("none", 0, session.cooldownMs)
+                session.nextRaceAtMs = nowMs + session.cooldownMs
+            }
         }
 
         if (trigger == "manual") {

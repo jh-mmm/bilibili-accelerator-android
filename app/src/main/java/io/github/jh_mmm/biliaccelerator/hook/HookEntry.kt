@@ -172,6 +172,8 @@ class HookEntry : XposedModule() {
                 if (ctx != null) {
                     HookStatusTracker.recordStatus("app_context", "Application.attach ($packageName)")
                     RemoteClient.setAppContext(ctx)
+                    // Application.attach 后 NetworkSecurityConfigProvider 已安装具体 ConfigNetworkSecurityPolicy，再次幂等挂载
+                    NetworkSecurityHook.init(this, runCatching { ctx.classLoader }.getOrNull() ?: classLoader)
                 }
                 result
             }
@@ -190,6 +192,7 @@ class HookEntry : XposedModule() {
                     (chain.thisObject as? Context)?.let { ctx ->
                         HookStatusTracker.recordStatus("app_context", "Application.onCreate ($packageName)")
                         RemoteClient.setAppContext(ctx)
+                        NetworkSecurityHook.init(this, runCatching { ctx.classLoader }.getOrNull() ?: classLoader)
                     }
                     result
                 }

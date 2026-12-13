@@ -82,6 +82,20 @@ object MossGrpcHook {
     private val requestToCapturedCall = Collections.synchronizedMap(WeakHashMap<Any, CapturedHttpPlayurlCall>())
     private val bodyToCapturedCall = Collections.synchronizedMap(WeakHashMap<Any, CapturedHttpPlayurlCall>())
     private val clientCallToMeta = Collections.synchronizedMap(WeakHashMap<Any, CapturedGrpcCallMeta>())
+    private val inspectedRepliesLock = Any()
+
+    private class WeakIdentityKey(referent: Any) : java.lang.ref.WeakReference<Any>(referent) {
+        private val hash: Int = System.identityHashCode(referent)
+        override fun hashCode(): Int = hash
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (other !is WeakIdentityKey) return false
+            val a = get() ?: return false
+            val b = other.get() ?: return false
+            return a === b
+        }
+    }
+    private val inspectedReplyFlags = HashMap<WeakIdentityKey, Boolean>()
 
     private val RUNTIME_HELPER_CLASSES = listOf(
         "com.bilibili.lib.moss.utils.RuntimeHelper",
@@ -95,6 +109,7 @@ object MossGrpcHook {
         "com.bapis.bilibili.app.playerunite.v1.PlayViewUniteReply",
         "com.bapis.bilibili.pgc.gateway.player.v2.PlayViewReply",
         "com.bapis.bilibili.pgc.gateway.player.v1.PlayViewReply",
+        "com.bapis.bilibili.cheese.gateway.player.v1.PlayViewReply",
         "com.bapis.bilibili.app.playurl.v1.PlayURLReply",
         "com.bapis.bilibili.live.xroom.v1.RoomPlayInfoReply",
         "com.bapis.bilibili.live.app.room.v1.RoomPlayInfoReply",
@@ -226,6 +241,9 @@ object MossGrpcHook {
         requestToCapturedCall.clear()
         bodyToCapturedCall.clear()
         clientCallToMeta.clear()
+        synchronized(inspectedRepliesLock) {
+            inspectedReplyFlags.clear()
+        }
         clockMs = { System.currentTimeMillis() }
     }
 
@@ -242,14 +260,30 @@ object MossGrpcHook {
     ): Boolean {
         if (!RemoteClient.getCachedConfig().enabled) return false
         if (reply == null || inPlayinfoInspect.get() == true) return false
+        val hasCallback = refreshCallback != null
+        val key = WeakIdentityKey(reply)
+        synchronized(inspectedRepliesLock) {
+            if (inspectedReplyFlags.size > 128) {
+                inspectedReplyFlags.entries.removeIf { it.key.get() == null }
+            }
+            val prevHadCb = inspectedReplyFlags[key]
+            if (prevHadCb != null && (!hasCallback || prevHadCb)) {
+                return false
+            }
+        }
         inPlayinfoInspect.set(true)
         return try {
-            PlayinfoRegistry.ingestPlayViewReply(
+            val ok = PlayinfoRegistry.ingestPlayViewReply(
                 reply,
                 sourceTag = sourceTag,
                 refreshCallback = refreshCallback,
                 refreshSource = PlayinfoRegistry.RefreshSource.GRPC
             ).isNotEmpty()
+            synchronized(inspectedRepliesLock) {
+                val prev = inspectedReplyFlags[key] == true
+                inspectedReplyFlags[key] = prev || hasCallback
+            }
+            ok
         } catch (_: Throwable) {
             false
         } finally {
@@ -289,7 +323,10 @@ object MossGrpcHook {
         val bvid = parsed.queryParam("bvid")?.trim()?.takeIf { it.startsWith("BV", ignoreCase = true) }
         val epId = (parsed.queryParam("ep_id") ?: parsed.queryParam("epid") ?: parsed.queryParam("episode_id"))
             ?.toLongOrNull()?.takeIf { it > 0L }
-        val isLive = pathLower.contains("getroomplayinfo") || pathLower.contains("/roomplayinfo")
+        val isLive = pathLower.contains("getroomplayinfo") ||
+            pathLower.contains("/roomplayinfo") ||
+            pathLower.contains("/xlive/") ||
+            pathLower.contains("/room/v1/room/playurl")
         val roomId = if (isLive) {
             (parsed.queryParam("room_id") ?: parsed.queryParam("id"))?.toLongOrNull()?.takeIf { it > 0L }
         } else {
@@ -415,20 +452,16 @@ object MossGrpcHook {
     ): Boolean {
         if (!RemoteClient.getCachedConfig().enabled || responseObj == null || bodyObj == null) return false
         val respReq = runCatching { invokeZeroArgAccessible(responseObj, "request") }.getOrNull()
+        // 仅读取绑定而不提前移除 requestToCapturedCall/recentCapturedCalls：
+        // OkHttp BridgeInterceptor 对 gzip 响应会先后对底层原始 body 与解压包装 body 两次调用 response.body()，
+        // 真正读取 JSON 消费时再由 consumeMatchingHttpCaller 统一弹出
         val matched = if (respReq != null) {
-            requestToCapturedCall.remove(respReq)?.also { found ->
-                synchronized(recentCallsLock) {
-                    recentCapturedCalls.remove(found)
-                }
-            } ?: run {
+            requestToCapturedCall[respReq] ?: run {
                 val respUrl = runCatching { invokeZeroArgAccessible(respReq, "url")?.toString() }.getOrNull()
                 if (respUrl != null) {
                     synchronized(recentCallsLock) {
                         pruneExpiredHttpCallsLocked(nowMs)
-                        val idx = recentCapturedCalls.indexOfLast { it.url == respUrl }
-                        if (idx >= 0) {
-                            recentCapturedCalls.removeAt(idx).also { requestToCapturedCall.remove(it.request) }
-                        } else null
+                        recentCapturedCalls.lastOrNull { it.url == respUrl }
                     }
                 } else null
             }
@@ -477,7 +510,16 @@ object MossGrpcHook {
         if (client == null || req == null || inHttpRefresh.get() == true) return false
         val methodStr = runCatching { invokeZeroArgAccessible(req, "method")?.toString() }.getOrNull()
         val urlStr = runCatching { invokeZeroArgAccessible(req, "url")?.toString() }.getOrNull()
-        if (methodStr.equals("GET", ignoreCase = true) && urlStr != null && isPlayurlApiUrl(urlStr)) {
+        if (urlStr == null || !isPlayurlApiUrl(urlStr)) return false
+        val isGet = methodStr.equals("GET", ignoreCase = true)
+        val isReplayablePlayviewPost = methodStr.equals("POST", ignoreCase = true) &&
+            (BiliAcceleratorCore.parseUri(urlStr)?.path?.contains("/playview", ignoreCase = true) == true) &&
+            run {
+                val body = runCatching { invokeZeroArgAccessible(req, "body") }.getOrNull()
+                val isOneShot = body?.let { runCatching { invokeZeroArgAccessible(it, "isOneShot") as? Boolean }.getOrNull() }
+                isOneShot != true
+            }
+        if (isGet || isReplayablePlayviewPost) {
             val captured = CapturedHttpPlayurlCall(client, req, urlStr, nowMs, extractUrlPlayurlIdentifiers(urlStr))
             requestToCapturedCall[req] = captured
             synchronized(recentCallsLock) {
@@ -844,7 +886,7 @@ object MossGrpcHook {
     private fun hookHttpPlayinfo(module: XposedModule, classLoader: ClassLoader): Boolean {
         var anyHooked = false
 
-        // 1. OkHttp ResponseBody.string() + Response.body() + OkHttpClient.newCall()
+        // 1. OkHttp ResponseBody.string() + ResponseBody.bytes() + Response.body() + OkHttpClient.newCall()
         val responseBodyClass = runCatching { classLoader.loadClass("okhttp3.ResponseBody") }.getOrNull()
         if (responseBodyClass != null && synchronized(hookedClasses) { hookedClasses.add(responseBodyClass) }) {
             runCatching {
@@ -862,6 +904,41 @@ object MossGrpcHook {
                             bodyObj = chain.thisObject
                         )
                         text
+                    }
+                    anyHooked = true
+                }
+            }
+            runCatching {
+                val bytesMethod = responseBodyClass.getDeclaredMethod("bytes")
+                if (synchronized(hookedMethods) { hookedMethods.add(bytesMethod) }) {
+                    module.hook(bytesMethod).intercept { chain ->
+                        if (!RemoteClient.getCachedConfig().enabled) {
+                            RemoteClient.refreshConfigAsyncIfStale()
+                            return@intercept chain.proceed()
+                        }
+                        val rawBytes = chain.proceed() as? ByteArray
+                        if (rawBytes != null && rawBytes.size in 128..2_000_000) {
+                            var start = 0
+                            if (rawBytes.size >= 3 &&
+                                rawBytes[0] == 0xEF.toByte() &&
+                                rawBytes[1] == 0xBB.toByte() &&
+                                rawBytes[2] == 0xBF.toByte()
+                            ) {
+                                start = 3
+                            }
+                            while (start < minOf(rawBytes.size, 16) && rawBytes[start].toInt().toChar().isWhitespace()) {
+                                start++
+                            }
+                            if (start < rawBytes.size && rawBytes[start] == '{'.code.toByte()) {
+                                val text = String(rawBytes, start, rawBytes.size - start, Charsets.UTF_8)
+                                inspectHttpPlayinfoJsonIfEnabled(
+                                    text,
+                                    allowRefreshCallback = true,
+                                    bodyObj = chain.thisObject
+                                )
+                            }
+                        }
+                        rawBytes
                     }
                     anyHooked = true
                 }
@@ -1025,15 +1102,20 @@ object MossGrpcHook {
         val hasTrackField = text.contains("\"dash\"") || text.contains("\"durl\"") ||
             text.contains("\"support_formats\"") || text.contains("\"video_info\"") ||
             text.contains("\"vod_info\"") || text.contains("\"stream_list\"") ||
-            (text.contains("\"playurl_info\"") && text.contains("\"url_info\""))
+            (text.contains("\"playurl_info\"") && text.contains("\"url_info\"")) ||
+            (text.contains("\"base_url\"") && text.contains("\"url_info\""))
         if (!hasTrackField) return false
         return text.contains("bilivideo") || text.contains("bstarstatic") ||
             text.contains("akamaized") || text.contains("upgcxcode") ||
             text.contains("mountaintoys") || text.contains("szbdyd") ||
             text.contains("nexusedgeio") || text.contains("ahdohpiechei") ||
-            text.contains("mcdn") ||
+            text.contains("mcdn") || text.contains("smtcdns") ||
+            text.contains("xycdn") || text.contains("hdslb") ||
+            text.contains("live-bvc") || text.contains("live-stream") ||
+            text.contains("live-flv") || text.contains("xy_usource") ||
             text.contains("is_drm") || text.contains("drm_tech_type") ||
-            text.contains("is_preview")
+            text.contains("drm_type") || text.contains("is_preview") ||
+            text.contains("trial_info") || text.contains("watch_time_limit")
     }
 
     internal fun isPlayurlApiUrl(url: String): Boolean {
@@ -1049,7 +1131,8 @@ object MossGrpcHook {
             parsed.path.contains("/playurl", ignoreCase = true) ||
                 parsed.path.contains("/playview", ignoreCase = true) ||
                 parsed.path.contains("getRoomPlayInfo", ignoreCase = true) ||
-                parsed.path.contains("/roomplayinfo", ignoreCase = true)
+                parsed.path.contains("/roomplayinfo", ignoreCase = true) ||
+                parsed.path.contains("/room/v1/room/playurl", ignoreCase = true)
             )
     }
 

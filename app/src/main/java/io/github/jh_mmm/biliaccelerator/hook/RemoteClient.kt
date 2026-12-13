@@ -269,6 +269,7 @@ object RemoteClient {
             } else {
                 if (proxy.isStarted) {
                     proxy.stop()
+                    io.github.jh_mmm.biliaccelerator.btr.BtrLiveEngine.clearCache()
                 }
                 HookStatusTracker.recordStatus("btr_proxy", "disabled")
             }
@@ -599,7 +600,8 @@ object RemoteClient {
     }
 
     internal fun sanitizeForIpc(result: RewriteResult): RewriteResult {
-        val segKey = result.segmentKey.ifBlank {
+        val rawSegKey = result.segmentKey.substringBefore('?').substringBefore('#')
+        val segKey = rawSegKey.ifBlank {
             BiliAcceleratorCore.parseUri(result.originalUrl)?.let { BiliAcceleratorCore.extractSegmentKey(it.path) } ?: ""
         }
         return RewriteResult(

@@ -39,6 +39,7 @@ class StatsReceiver : BroadcastReceiver() {
             "mcdn-host",
             "mcdn-v1-pass",
             "mcdn-relay-pass",
+            "edge-bound-pass",
             "force-upos",
             "ok",
             "already-proxied",

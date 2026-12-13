@@ -88,7 +88,8 @@ object BiliAcceleratorCore {
         "upos-tf-all-tx.bilivideo.com",
         "upos-sz-mirrorbos.bilivideo.com",
         "upos-sz-mirror08c.bilivideo.com",
-        "upos-sz-mirrorbd.bilivideo.com"
+        "upos-sz-mirrorbd.bilivideo.com",
+        "upos-sz-estgoss.bilivideo.com"
     )
 
     val MAINLAND_CANDIDATE_POOL = listOf(
@@ -103,7 +104,8 @@ object BiliAcceleratorCore {
         "upos-sz-mirrorhwov.bilivideo.com",
         "upos-sz-mirrorbos.bilivideo.com",
         "upos-sz-mirror08c.bilivideo.com",
-        "upos-sz-mirrorbd.bilivideo.com"
+        "upos-sz-mirrorbd.bilivideo.com",
+        "upos-sz-estgoss.bilivideo.com"
     )
 
     val OVERSEAS_CANDIDATE_POOL = listOf(
@@ -118,7 +120,8 @@ object BiliAcceleratorCore {
         "upos-sz-mirrorcoso1.bilivideo.com",
         "upos-sz-mirrorbos.bilivideo.com",
         "upos-sz-mirror08c.bilivideo.com",
-        "upos-sz-mirrorbd.bilivideo.com"
+        "upos-sz-mirrorbd.bilivideo.com",
+        "upos-sz-estgoss.bilivideo.com"
     )
 
     val HK_REGIONAL_CANDIDATE_POOL = listOf(
@@ -248,6 +251,7 @@ object BiliAcceleratorCore {
             .map { normalizeHost(it) }
             .filter { isValidCustomVodCdnHost(it, config.proxyHost) }
             .distinct()
+            .take(32)
         return if (userList.isNotEmpty()) userList else CANDIDATE_POOL
     }
 
@@ -369,10 +373,6 @@ object BiliAcceleratorCore {
         if (slashIdx != -1) {
             cleaned = cleaned.substring(0, slashIdx)
         }
-        val atIdx = cleaned.indexOf('@')
-        if (atIdx != -1) {
-            cleaned = cleaned.substring(atIdx + 1)
-        }
         val hashIdx = cleaned.indexOf('#')
         if (hashIdx != -1) {
             cleaned = cleaned.substring(0, hashIdx)
@@ -380,6 +380,10 @@ object BiliAcceleratorCore {
         val qIdx = cleaned.indexOf('?')
         if (qIdx != -1) {
             cleaned = cleaned.substring(0, qIdx)
+        }
+        val atIdx = cleaned.indexOf('@')
+        if (atIdx != -1) {
+            cleaned = cleaned.substring(atIdx + 1)
         }
         return cleaned.trim()
     }
@@ -438,10 +442,16 @@ object BiliAcceleratorCore {
         return lower.contains("bvc-drm") ||
                 lower.contains("pssh") ||
                 lower.contains("widevine") ||
+                lower.contains("fairplay") ||
+                lower.contains("chinadrm") ||
+                lower.contains("cenc") ||
                 lower.contains("/drm/") ||
                 lower.contains("has_drm=1") ||
+                lower.contains("has_drm=true") ||
                 lower.contains("is_drm=1") ||
-                lower.contains("drm=1")
+                lower.contains("is_drm=true") ||
+                lower.contains("drm=1") ||
+                lower.contains("drm=true")
     }
 
     /**
@@ -499,6 +509,7 @@ object BiliAcceleratorCore {
                 lower.contains("mcdn.bili") ||
                 lower.contains("smtcdns.") ||
                 lower.contains("os=mcdn") ||
+                lower.contains("os=pcdn") ||
                 lower.contains("xy_usource=") ||
                 pathPart.contains("/upgcxcode/") ||
                 pathPart.contains("/v1/resource/") ||
@@ -517,19 +528,21 @@ object BiliAcceleratorCore {
         }
         val host = normalizeHost(parsed.host)
         val path = parsed.path
-        val hasBiliSpecificPath = path.startsWith("/upgcxcode/", ignoreCase = true) ||
-                path.startsWith("/v1/resource/", ignoreCase = true) ||
+        val hasBiliSpecificPath = path.contains("/upgcxcode/", ignoreCase = true) ||
+                path.contains("/v1/resource/", ignoreCase = true) ||
                 path.contains("/live-bvc/", ignoreCase = true) ||
                 path.contains("/live-stream/", ignoreCase = true) ||
                 path.contains("/live-flv/", ignoreCase = true)
         if (hasBiliSpecificPath) {
             return true
         }
-        if (!MEDIA_PATH_REGEX.containsMatchIn(path)) {
+        val pathAndQuery = unwrapped.substringAfter("://", unwrapped).substringAfter('/', "")
+        if (!MEDIA_PATH_REGEX.containsMatchIn(path) && !MEDIA_PATH_REGEX.containsMatchIn(pathAndQuery)) {
             return false
         }
         return isBiliMediaHost(host) ||
                 parsed.queryParam("os")?.equals("mcdn", ignoreCase = true) == true ||
+                parsed.queryParam("os")?.equals("pcdn", ignoreCase = true) == true ||
                 parsed.queryParam("xy_usource") != null ||
                 !parsed.queryParam("live_id").isNullOrBlank()
     }
@@ -552,6 +565,9 @@ object BiliAcceleratorCore {
     internal fun isMcdnHost(hostname: String): Boolean {
         val clean = normalizeHost(hostname)
         return XY_MCDN_REGEX.matches(clean) ||
+                clean == "mcdn.bilivideo.cn" ||
+                clean == "mcdn.bilivideo.com" ||
+                clean == "mcdn.bilivideo.net" ||
                 clean.endsWith(".mcdn.bilivideo.cn") ||
                 clean.endsWith(".mcdn.bilivideo.com") ||
                 clean.endsWith(".mcdn.bilivideo.net")
@@ -575,6 +591,9 @@ object BiliAcceleratorCore {
             else -> extractPortFromHost(trimmed)
         }
         if (isIpAddress(hostOnly) || isMcdnHost(hostOnly) || isKnownP2pHost(hostOnly)) {
+            return true
+        }
+        if (hostOnly.substringBefore('.').contains("302")) {
             return true
         }
         if (portHeuristic && port != -1 && port != 80 && port != 443) {
@@ -769,6 +788,8 @@ object BiliAcceleratorCore {
         val isIp = isIpAddress(hostname)
         val hasNonDefaultPort = config.portHeuristic && port != -1 && port != 80 && port != 443
         val queryMcdn = parsed.queryParam("os")?.equals("mcdn", ignoreCase = true) == true
+        val queryPcdn = parsed.queryParam("os")?.equals("pcdn", ignoreCase = true) == true
+        val live302Host = isLive && hostname.substringBefore('.').contains("302")
         val xyMcdn = XY_MCDN_REGEX.matches(hostname)
         val mcdn = isMcdnHost(hostname)
         val akamai = isAkamaiHost(hostname)
@@ -781,6 +802,7 @@ object BiliAcceleratorCore {
                 knownP2p ||
                 scheduler ||
                 queryMcdn ||
+                (isLive && (queryPcdn || live302Host)) ||
                 (hasNonDefaultPort && (isBiliFamily || hasBiliMediaSignature || isLive))
 
         val kind = when {
@@ -937,7 +959,8 @@ object BiliAcceleratorCore {
     }
 
     fun isLiveMediaUrl(path: String, fullUrl: String = ""): Boolean {
-        val parsed = if (fullUrl.isNotBlank()) parseUri(fullUrl) else null
+        val effectiveFull = if (fullUrl.isNotBlank()) unwrapSmtcdnsUrl(fullUrl).ifBlank { fullUrl } else ""
+        val parsed = if (effectiveFull.isNotBlank()) parseUri(effectiveFull) else null
         val lowerPath = (parsed?.path ?: path).lowercase()
         if (lowerPath.contains("/live-bvc/") ||
             lowerPath.contains("/live-stream/") ||
@@ -1003,7 +1026,10 @@ object BiliAcceleratorCore {
             proxyHost = rawProxy?.takeIf { it.isNotBlank() } ?: "proxy-tf-all-ws.bilivideo.com",
             mcdnStrategy = normalizeMcdnStrategy(rawMcdn),
             selectionMode = normalizeSelectionMode(rawSelection),
-            customCdnPool = rawPool ?: emptyList()
+            btrConcurrency = config.btrConcurrency.coerceIn(2, 16),
+            btrChunkSizeKb = config.btrChunkSizeKb.coerceIn(128, 2048),
+            btrCdnPoolSize = config.btrCdnPoolSize.coerceIn(1, 32),
+            customCdnPool = (rawPool ?: emptyList()).map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(32)
         )
     }
 
@@ -1057,8 +1083,8 @@ object BiliAcceleratorCore {
         }
         val segKey = extractSegmentKey(parsed.path)
         val cleanProxyHost = resolveProxyHost(config)
-        if (hostname == cleanProxyHost) {
-            return noChange(original, "already-proxied", isMcdn = true)
+        if (isProxyHost(hostname, config.proxyHost) || extractProxyWrappedInnerUrl(original, config.proxyHost) != null) {
+            return noChange(original, "already-proxied", isMcdn = true, segmentKey = segKey)
         }
 
         // 0. 解包 .smtcdns.net/.com 商业中继代理 URL（兼容多级子域与点播/直播；遵循 blockPcdn 开关）
@@ -1110,6 +1136,8 @@ object BiliAcceleratorCore {
         val isIp = isIpAddress(hostname)
         val hasNonDefaultPort = config.portHeuristic && port != -1 && port != 80 && port != 443
         val queryMcdn = parsed.queryParam("os")?.equals("mcdn", ignoreCase = true) == true
+        val queryPcdn = parsed.queryParam("os")?.equals("pcdn", ignoreCase = true) == true
+        val live302Host = isLive && hostname.substringBefore('.').contains("302")
         val explicitMcdnHost = isMcdnHost(hostname)
         // 对齐 realzza rewrite.js: 仅显式 *.mcdn.* 域名属于 MCDN 代理目标；裸 os=mcdn 归入 PCDN 拦截
         val isMcdn = explicitMcdnHost
@@ -1117,6 +1145,7 @@ object BiliAcceleratorCore {
                 XY_MCDN_REGEX.matches(hostname) ||
                 isKnownP2pHost(hostname) ||
                 queryMcdn ||
+                (isLive && (queryPcdn || live302Host)) ||
                 (hasNonDefaultPort && (isBiliFamily || hasBiliMediaSignature || isLive))
 
         // 1. szbdyd / mountaintoys 调度器：仅在开启 blockPcdn 且未携带 ?os=mcdn 中继签名且非 /v1/resource/ 时恢复 xy_usource 参数所携带的真实原生 CDN 域名
@@ -1217,7 +1246,7 @@ object BiliAcceleratorCore {
         // 4. PCDN 拦截 / Force 模式 / Akamai 改写
         val shouldRewrite = (isPcdn && config.blockPcdn) ||
                 (isAkamai && config.rewriteAkamai && config.enableBtr) ||
-                (config.forceUpos && isBiliCdnHost(hostname) && !isAkamai && !isBstar && !isBcacheHost(hostname))
+                (config.forceUpos && isBiliCdnHost(hostname) && !isAkamai && !isBstar && !isBcacheHost(hostname) && !isProxyHost(hostname, config.proxyHost))
 
         if (shouldRewrite) {
             val target = resolveTargetHost(config)
@@ -1285,7 +1314,6 @@ object BiliAcceleratorCore {
     ): List<String> {
         if (!config.enabled) return rawList.distinct()
         val isLiveList = rawList.any { isLiveMediaUrl("", it) }
-        val resolvedTarget = resolveTargetHost(config)
         val filtered = mutableListOf<String>()
 
         if (isLiveList) {
@@ -1342,10 +1370,8 @@ object BiliAcceleratorCore {
             ?: filtered.firstOrNull { isCleanUposDonor(it, requireUpgcxcode = true) }
         if (fillBackups && filtered.distinct().size <= 1 && donorUrl != null) {
             val existingHosts = filtered.mapNotNull { parseUri(it)?.host?.let { h -> normalizeHost(h) } }.toSet()
-            val pool = getEffectiveCdnPool(config)
-            val candidates = pool.filter {
-                !it.equals(resolvedTarget, ignoreCase = true) && !existingHosts.contains(it.lowercase())
-            }
+            val pool = if (config.enableBtr) getEffectiveCdnPool(config) else getAutoVodCdnPool(config)
+            val candidates = pool.filter { !existingHosts.contains(it.lowercase()) }
             val fillCount = config.btrCdnPoolSize.coerceIn(2, 6)
             for (candidate in candidates.take(fillCount)) {
                 val backupRes = rewriteUrl(

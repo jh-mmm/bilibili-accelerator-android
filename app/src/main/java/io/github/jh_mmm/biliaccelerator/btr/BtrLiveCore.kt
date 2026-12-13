@@ -16,7 +16,8 @@ data class LiveSegment(
 data class ParsedM3u8(
     val mapUrl: String?,
     val segments: List<LiveSegment>,
-    val lastNum: Long
+    val lastNum: Long,
+    val mapUrls: List<String> = listOfNotNull(mapUrl)
 )
 
 data class LiveHostStatus(
@@ -42,6 +43,15 @@ class BtrLiveHostPool(
 ) {
     private val health = ConcurrentHashMap<String, HostHealth>()
 
+    private data class HostSnapshot(
+        val host: String,
+        val proven: Boolean,
+        val fbMs: Double,
+        val bps: Double,
+        val banned: Boolean,
+        val blockedUntil: Long
+    )
+
     private fun entry(host: String): HostHealth {
         val cleanHost = BiliAcceleratorCore.cleanHost(host).lowercase()
         return health.computeIfAbsent(cleanHost) { HostHealth() }
@@ -50,19 +60,30 @@ class BtrLiveHostPool(
     fun add(host: String, proven: Boolean = false) {
         if (host.isBlank()) return
         val clean = BiliAcceleratorCore.cleanHost(host).lowercase()
+        if (clean.isBlank()) return
         val item = entry(clean)
-        if (proven) item.proven = true
+        if (proven) {
+            synchronized(item) {
+                item.proven = true
+            }
+        }
     }
 
     fun success(host: String, fbMs: Double, bps: Double) {
-        val item = entry(host)
+        val clean = BiliAcceleratorCore.cleanHost(host).lowercase()
+        if (clean.isBlank()) return
+        val allItems = health.values.toList()
+        val wasAllBanned = allItems.size > 1 && allItems.all { synchronized(it) { it.banned } }
+
+        val item = entry(clean)
+        val now = System.currentTimeMillis()
         synchronized(item) {
             item.proven = true
             item.banned = false
             item.emptyReplies = 0
             item.failures = 0
             item.blockedUntil = 0L
-            item.lastSuccessAt = System.currentTimeMillis()
+            item.lastSuccessAt = now
             if (fbMs > 0.0) {
                 item.fbMs = if (item.fbMs > 0.0) item.fbMs * 0.6 + fbMs * 0.4 else fbMs
             }
@@ -70,10 +91,29 @@ class BtrLiveHostPool(
                 item.bps = if (item.bps > 0.0) item.bps * 0.6 + bps * 0.4 else bps
             }
         }
+
+        // 移动网络切换（如 Wi-Fi/5G 切换）可能导致全池短暂全封禁；一旦任一节点恢复成功，解除其余节点的永久封禁并给短暂冷却以便恢复对冲
+        if (wasAllBanned) {
+            for ((k, other) in health) {
+                if (k != clean) {
+                    synchronized(other) {
+                        if (other.banned) {
+                            other.banned = false
+                            other.emptyReplies = 0
+                            other.failures = 0
+                            other.blockedUntil = now + 1500L
+                        }
+                    }
+                }
+            }
+        }
     }
 
     fun failure(host: String, receivedBytes: Long = 0L) {
-        val item = entry(host)
+        val clean = BiliAcceleratorCore.cleanHost(host).lowercase()
+        if (clean.isBlank()) return
+        val item = entry(clean)
+        var newlyBanned = false
         synchronized(item) {
             item.failures += 1
             val now = System.currentTimeMillis()
@@ -84,75 +124,94 @@ class BtrLiveHostPool(
                 item.emptyReplies += 1
                 if (item.emptyReplies >= 2 && !item.banned) {
                     item.banned = true
-                    onBan?.invoke(host)
+                    newlyBanned = true
                 }
             }
+        }
+        if (newlyBanned) {
+            onBan?.invoke(clean)
         }
     }
 
     fun pick(count: Int = 2): List<String> {
         val now = System.currentTimeMillis()
-        val all = health.entries.toList()
-        if (all.isEmpty()) return emptyList()
+        val snapshots = health.entries.map { (host, item) ->
+            synchronized(item) {
+                HostSnapshot(
+                    host = host,
+                    proven = item.proven,
+                    fbMs = item.fbMs,
+                    bps = item.bps,
+                    banned = item.banned,
+                    blockedUntil = item.blockedUntil
+                )
+            }
+        }
+        if (snapshots.isEmpty()) return emptyList()
 
-        val open = all.filter { !it.value.banned && it.value.blockedUntil <= now }
+        val open = snapshots.filter { !it.banned && it.blockedUntil <= now }
         val pool = when {
             open.isNotEmpty() -> open
             else -> {
-                val unbanned = all.filter { !it.value.banned }
-                if (unbanned.isNotEmpty()) unbanned else all
+                val unbanned = snapshots.filter { !it.banned }
+                if (unbanned.isNotEmpty()) unbanned else snapshots
             }
         }
 
         val ranked = pool.sortedWith { a, b ->
-            val aItem = a.value
-            val bItem = b.value
             // 1. 验证通过节点优先
-            val provenCompare = bItem.proven.compareTo(aItem.proven)
+            val provenCompare = b.proven.compareTo(a.proven)
             if (provenCompare != 0) return@sortedWith provenCompare
 
             // 2. 首字节延迟低的优先
-            val aFb = if (aItem.fbMs > 0.0) aItem.fbMs else 999999.0
-            val bFb = if (bItem.fbMs > 0.0) bItem.fbMs else 999999.0
+            val aFb = if (a.fbMs > 0.0) a.fbMs else 999999.0
+            val bFb = if (b.fbMs > 0.0) b.fbMs else 999999.0
             val fbCompare = aFb.compareTo(bFb)
             if (fbCompare != 0) return@sortedWith fbCompare
 
             // 3. 吞吐速率高的优先
-            bItem.bps.compareTo(aItem.bps)
+            val bpsCompare = b.bps.compareTo(a.bps)
+            if (bpsCompare != 0) return@sortedWith bpsCompare
+
+            a.host.compareTo(b.host)
         }
 
-        return ranked.take(maxOf(1, count)).map { it.key }
+        return ranked.take(maxOf(1, count)).map { it.host }
     }
 
     fun isAvailable(host: String): Boolean {
         val clean = BiliAcceleratorCore.cleanHost(host).lowercase()
         if (clean.isBlank()) return false
         val item = health[clean] ?: return true
-        return !item.banned && item.blockedUntil <= System.currentTimeMillis()
+        val now = System.currentTimeMillis()
+        return synchronized(item) { !item.banned && item.blockedUntil <= now }
     }
 
     fun unproven(): List<String> {
         val now = System.currentTimeMillis()
-        return health.entries
-            .filter { !it.value.proven && !it.value.banned && it.value.blockedUntil <= now }
-            .map { it.key }
+        return health.entries.mapNotNull { (host, item) ->
+            val ok = synchronized(item) { !item.proven && !item.banned && item.blockedUntil <= now }
+            if (ok) host else null
+        }
     }
 
     fun status(): List<LiveHostStatus> {
         val now = System.currentTimeMillis()
         return health.entries.map { (host, item) ->
-            val state = when {
-                item.banned -> "banned"
-                item.blockedUntil > now -> "blocked"
-                item.proven -> "healthy"
-                else -> "untested"
+            synchronized(item) {
+                val state = when {
+                    item.banned -> "banned"
+                    item.blockedUntil > now -> "blocked"
+                    item.proven -> "healthy"
+                    else -> "untested"
+                }
+                LiveHostStatus(
+                    host = host,
+                    state = state,
+                    bps = item.bps.toLong(),
+                    fbMs = item.fbMs.toLong()
+                )
             }
-            LiveHostStatus(
-                host = host,
-                state = state,
-                bps = item.bps.toLong(),
-                fbMs = item.fbMs.toLong()
-            )
         }
     }
 }
@@ -173,7 +232,11 @@ object BtrLiveCore {
     private val LIVE_HOST_REGEX = Regex("""(?:\.|^)bilivideo\.(com|cn|net)$""", RegexOption.IGNORE_CASE)
     private val VOD_ONLY_HOST_PREFIX_REGEX = Regex("""^(?:upos|proxy)-""", RegexOption.IGNORE_CASE)
     private val LIVE_GOTCHA_HOST_REGEX = Regex(
-        """^(?:[a-z0-9-]+--)?(?:cn|ov)-gotcha[a-z0-9-]*\.bilivideo\.(?:com|cn|net)$""",
+        """^(?:(?:[a-z0-9-]+--)?(?:(?:cn|ov)-)?gotcha|live-play)[a-z0-9-]*\.bilivideo\.(?:com|cn|net)$""",
+        RegexOption.IGNORE_CASE
+    )
+    private val FMP4_CLUSTER_HOST_REGEX = Regex(
+        """^(?:[a-z0-9-]+--)?(?:cn|ov)-gotcha(?:204|208)[a-z0-9-]*\.bilivideo\.(?:com|cn|net)$""",
         RegexOption.IGNORE_CASE
     )
     private val LIVE_BVC_NUMERIC_ROUTE_REGEX = Regex("""^/live-bvc/\d+/""", RegexOption.IGNORE_CASE)
@@ -183,30 +246,18 @@ object BtrLiveCore {
     )
 
     fun isLiveSegmentUrl(value: String): Boolean {
-        return try {
-            val uri = URI(value)
-            val host = uri.host ?: ""
-            val path = uri.path ?: ""
-            uri.scheme?.equals("https", ignoreCase = true) == true &&
-                    LIVE_HOST_REGEX.containsMatchIn(host) &&
-                    path.contains("/live-bvc/") &&
-                    path.endsWith(".m4s", ignoreCase = true)
-        } catch (_: Throwable) {
-            false
-        }
+        val parts = parseRawHttpUrl(value) ?: return false
+        return parts.scheme == "https" &&
+            LIVE_HOST_REGEX.containsMatchIn(parts.hostOnly) &&
+            parts.rawPath.contains("/live-bvc/", ignoreCase = true) &&
+            parts.rawPath.endsWith(".m4s", ignoreCase = true)
     }
 
     fun isLivePlaylistUrl(value: String): Boolean {
-        return try {
-            val uri = URI(value)
-            val host = uri.host ?: ""
-            val path = uri.path ?: ""
-            uri.scheme?.equals("https", ignoreCase = true) == true &&
-                    LIVE_HOST_REGEX.containsMatchIn(host) &&
-                    path.endsWith(".m3u8", ignoreCase = true)
-        } catch (_: Throwable) {
-            false
-        }
+        val parts = parseRawHttpUrl(value) ?: return false
+        return parts.scheme == "https" &&
+            LIVE_HOST_REGEX.containsMatchIn(parts.hostOnly) &&
+            parts.rawPath.endsWith(".m3u8", ignoreCase = true)
     }
 
     private fun extractPortFromAuthority(authority: String): Int {
@@ -257,14 +308,15 @@ object BtrLiveCore {
         }
         val hasNonStandardPort = port > 0 && port != 80 && port != 443
         val queryPart = trimmed.substringAfter('?', "").substringBefore('#')
-        val hasOsMcdn = queryPart.isNotEmpty() && queryPart.split('&').any { param ->
+        val hasOsP2p = queryPart.isNotEmpty() && queryPart.split('&').any { param ->
             val eq = param.indexOf('=')
-            eq > 0 &&
-                param.substring(0, eq).equals("os", ignoreCase = true) &&
-                param.substring(eq + 1).equals("mcdn", ignoreCase = true)
+            if (eq <= 0) return@any false
+            if (!param.substring(0, eq).equals("os", ignoreCase = true)) return@any false
+            val v = param.substring(eq + 1)
+            v.equals("mcdn", ignoreCase = true) || v.equals("pcdn", ignoreCase = true)
         }
         return hasNonStandardPort ||
-            hasOsMcdn ||
+            hasOsP2p ||
             BiliAcceleratorCore.isIpAddress(host) ||
             BiliAcceleratorCore.isKnownP2pHost(host) ||
             BiliAcceleratorCore.isMcdnHost(host) ||
@@ -342,6 +394,7 @@ object BtrLiveCore {
     fun parseM3u8(text: String, playlistUrl: String): ParsedM3u8 {
         val lines = text.lines()
         val segments = mutableListOf<LiveSegment>()
+        val mapUrls = mutableListOf<String>()
         var mapUrl: String? = null
         var currentDuration = 0.0
 
@@ -351,7 +404,11 @@ object BtrLiveCore {
                 val uriMatch = Regex("""URI="([^"]+)"""", RegexOption.IGNORE_CASE).find(line)
                 val uriStr = uriMatch?.groupValues?.get(1)
                 if (!uriStr.isNullOrBlank()) {
-                    mapUrl = resolveUrl(uriStr, playlistUrl)
+                    val resolvedMap = resolveUrl(uriStr, playlistUrl)
+                    mapUrl = resolvedMap
+                    if (resolvedMap !in mapUrls) {
+                        mapUrls.add(resolvedMap)
+                    }
                 }
                 continue
             }
@@ -369,7 +426,7 @@ object BtrLiveCore {
         }
 
         val lastNum = segments.lastOrNull()?.num ?: 0L
-        return ParsedM3u8(mapUrl = mapUrl, segments = segments, lastNum = lastNum)
+        return ParsedM3u8(mapUrl = mapUrl, segments = segments, lastNum = lastNum, mapUrls = mapUrls)
     }
 
     private fun stripPortFromAuthority(authority: String): String {
@@ -410,12 +467,18 @@ object BtrLiveCore {
             .toList()
     }
 
+    private fun isFmp4ClusterHost(host: String): Boolean {
+        val clean = stripPortFromAuthority(BiliAcceleratorCore.cleanHost(host)).lowercase()
+        if (clean.isBlank()) return false
+        return isKnownFmp4Host(clean) || FMP4_CLUSTER_HOST_REGEX.matches(clean)
+    }
+
     fun areHostsSignatureCompatible(sourceHost: String, targetHost: String): Boolean {
         val cleanSource = stripPortFromAuthority(BiliAcceleratorCore.cleanHost(sourceHost)).lowercase()
         val cleanTarget = stripPortFromAuthority(BiliAcceleratorCore.cleanHost(targetHost)).lowercase()
         if (cleanSource.isBlank() || cleanTarget.isBlank()) return false
         if (cleanSource == cleanTarget) return true
-        return isKnownFmp4Host(cleanSource) && isKnownFmp4Host(cleanTarget)
+        return isFmp4ClusterHost(cleanSource) && isFmp4ClusterHost(cleanTarget)
     }
 
     private data class RawHttpUrlParts(
@@ -566,10 +629,21 @@ object BtrLiveCore {
             return if (hasExplicitTargetPort) swapHost(normalizedSegUrl, cleanTargetAuth) else normalizedSegUrl
         }
 
+        val isFlv = segParts.rawPath.endsWith(".flv", ignoreCase = true)
+
         // 2. liveHostUrls 存在该候选节点的专属签名 URL：保留分片相对路径 + 替换该节点专属 scheme/authority/baseDir/query
+        //    若同属 fMP4 互认集群且当前分片已携带更新鲜的签名有效期，优先复用分片新鲜签名避免回退到陈旧 liveHostUrls Token
         if (!mappedHostUrl.isNullOrBlank()) {
             val hostParts = parseRawHttpUrl(mappedHostUrl)
             if (hostParts != null) {
+                if (!isFlv && areHostsSignatureCompatible(sourceHostOnly, targetHostOnly) && !segParts.rawQuery.isNullOrBlank()) {
+                    val segExp = BiliAcceleratorCore.extractUrlDeadlineSeconds(normalizedSegUrl)
+                    val mappedExp = BiliAcceleratorCore.extractUrlDeadlineSeconds(mappedHostUrl)
+                    if (segExp > 0L && mappedExp > 0L && segExp > mappedExp) {
+                        val targetAuth = if (hasExplicitTargetPort) cleanTargetAuth else hostParts.rawAuthority
+                        return swapHost(normalizedSegUrl, targetAuth)
+                    }
+                }
                 return buildFromTemplate(hostParts)
             }
         }
@@ -579,9 +653,7 @@ object BtrLiveCore {
             return null
         }
 
-        val isFlv = segParts.rawPath.endsWith(".flv", ignoreCase = true)
-
-        // 3. 源节点与目标节点同属 KNOWN_FMP4_HOSTS 同源签名互认集群（仅限 fMP4 HLS，FLV 各线路签名独立）
+        // 3. 源节点与目标节点同属 fMP4 同源签名互认集群（仅限 fMP4 HLS，FLV 各线路签名独立）
         if (!isFlv && areHostsSignatureCompatible(sourceHostOnly, targetHostOnly)) {
             if (segParts.rawQuery.isNullOrBlank() && sourceRefParts != null && !sourceRefParts.rawQuery.isNullOrBlank()) {
                 return buildFromTemplate(sourceRefParts, overrideAuthority = cleanTargetAuth, keepSegPath = true)
@@ -589,10 +661,10 @@ object BtrLiveCore {
             return swapHost(normalizedSegUrl, cleanTargetAuth)
         }
 
-        // 4. 目标节点属于 KNOWN_FMP4_HOSTS，且 liveHostUrls 中存在另一 KNOWN_FMP4_HOSTS 节点的同源签名 Donor
-        if (!isFlv && isKnownFmp4Host(targetHostOnly)) {
+        // 4. 目标节点属于 fMP4 互认集群，且 liveHostUrls 中存在另一同集群节点的同源签名 Donor
+        if (!isFlv && isFmp4ClusterHost(targetHostOnly)) {
             val fmp4DonorParts = liveHostUrls.entries
-                .firstOrNull { (k, _) -> isKnownFmp4Host(k) }
+                .firstOrNull { (k, _) -> isFmp4ClusterHost(k) }
                 ?.value
                 ?.let { parseRawHttpUrl(it) }
             if (fmp4DonorParts != null) {
@@ -623,7 +695,8 @@ object BtrLiveCore {
     }
 
     fun swapHost(originalUrl: String, newHost: String): String {
-        val normalized = unwrapProxyUrl(originalUrl).ifBlank { originalUrl }
+        val unwrapped = unwrapProxyUrl(originalUrl).ifBlank { originalUrl.trim() }
+        val normalized = if (unwrapped.startsWith("//")) "https:$unwrapped" else unwrapped
         val cleanNewAuth = BiliAcceleratorCore.cleanHost(newHost)
         if (cleanNewAuth.isBlank()) return normalized
         val newHostOnly = stripPortFromAuthority(cleanNewAuth)
@@ -645,39 +718,37 @@ object BtrLiveCore {
                 .toString()
         }
 
-        // 2. JVM 单元测试回退：直接拼接 rawPath / rawQuery / rawFragment，严禁调用会解码重编码的 7 参 URI(...) 构造器
-        return try {
-            val uri = URI(normalized)
-            val origHost = uri.host ?: return normalized
-            val origPort = uri.port
-            if ((!hasExplicitPort && origPort == -1 && newHostOnly.equals(origHost, ignoreCase = true)) ||
-                cleanNewAuth.equals(uri.rawAuthority, ignoreCase = true)
-            ) {
-                return normalized
-            }
-            val scheme = uri.scheme ?: "https"
-            val userInfoPrefix = uri.rawUserInfo?.takeIf { it.isNotEmpty() }?.let { "$it@" } ?: ""
-            val rawPath = uri.rawPath.orEmpty()
-            val rawQuery = uri.rawQuery?.let { "?$it" } ?: ""
-            val rawFragment = uri.rawFragment?.let { "#$it" } ?: ""
-            "$scheme://$userInfoPrefix$cleanNewAuth$rawPath$rawQuery$rawFragment"
-        } catch (_: Throwable) {
-            normalized
+        // 2. JVM / 非标准字符回退：基于 parseRawHttpUrl 原样保留 rawPath / rawQuery / rawFragment，避免 URI(...) 对 `|`/`{}` 抛异常或重编码
+        val parts = parseRawHttpUrl(normalized) ?: return normalized
+        val origPort = extractPortFromAuthority(parts.rawAuthority.substringAfter('@'))
+        if ((!hasExplicitPort && origPort == -1 && newHostOnly.equals(parts.hostOnly, ignoreCase = true)) ||
+            cleanNewAuth.equals(parts.rawAuthority, ignoreCase = true)
+        ) {
+            return normalized
         }
+        val userInfoPrefix = if (parts.rawAuthority.contains('@')) "${parts.rawAuthority.substringBefore('@')}@" else ""
+        val rawQuery = parts.rawQuery?.let { "?$it" } ?: ""
+        val rawFragment = parts.rawFragment?.let { "#$it" } ?: ""
+        return "${parts.scheme}://$userInfoPrefix$cleanNewAuth${parts.rawPath}$rawQuery$rawFragment"
     }
 
     /**
-     * 基于播放列表最后一个已知分片猜测下一未发布的分片 URL（对齐 BTR speculative prefetch: lastNum + 1）
+     * 基于播放列表最后一个已知分片猜测下一未发布的分片 URL（对齐 BTR speculative prefetch: lastNum + 1，保留前导零宽度）
      */
     fun guessNextSegmentUrl(lastSeg: LiveSegment): String? {
         if (lastSeg.num <= 0L) return null
         val nextNum = lastSeg.num + 1L
         val regex = Regex("""(\d+)(\.m4s)$""", RegexOption.IGNORE_CASE)
+        fun replaceDigits(path: String): String = regex.replace(path) { m ->
+            val rawDigits = m.groupValues[1]
+            val padded = nextNum.toString().padStart(rawDigits.length, '0')
+            "$padded${m.groupValues[2]}"
+        }
 
         val androidUri = runCatching { android.net.Uri.parse(lastSeg.url) }.getOrNull()
         val androidRawPath = runCatching { androidUri?.encodedPath }.getOrNull()
         if (androidUri != null && !androidRawPath.isNullOrBlank()) {
-            val replacedPath = regex.replace(androidRawPath) { "$nextNum${it.groupValues[2]}" }
+            val replacedPath = replaceDigits(androidRawPath)
             if (replacedPath == androidRawPath) return null
             return androidUri.buildUpon()
                 .encodedPath(replacedPath)
@@ -685,27 +756,69 @@ object BtrLiveCore {
                 .toString()
         }
 
-        return try {
-            val uri = URI(lastSeg.url)
-            val path = uri.rawPath ?: return null
-            val replacedPath = regex.replace(path) { "$nextNum${it.groupValues[2]}" }
-            if (replacedPath == path) return null
-            val scheme = uri.scheme ?: "https"
-            val rawAuth = uri.rawAuthority ?: return null
-            val rawQuery = uri.rawQuery?.let { "?$it" } ?: ""
-            val rawFragment = uri.rawFragment?.let { "#$it" } ?: ""
-            "$scheme://$rawAuth$replacedPath$rawQuery$rawFragment"
-        } catch (_: Throwable) {
-            null
-        }
+        val parts = parseRawHttpUrl(lastSeg.url) ?: return null
+        val replacedPath = replaceDigits(parts.rawPath)
+        if (replacedPath == parts.rawPath) return null
+        val rawQuery = parts.rawQuery?.let { "?$it" } ?: ""
+        val rawFragment = parts.rawFragment?.let { "#$it" } ?: ""
+        return "${parts.scheme}://${parts.rawAuthority}$replacedPath$rawQuery$rawFragment"
     }
 
-    private fun resolveUrl(relativeOrAbsolute: String, baseUrl: String): String {
-        return try {
-            val baseUri = URI(baseUrl)
-            baseUri.resolve(relativeOrAbsolute).toASCIIString()
-        } catch (_: Throwable) {
-            relativeOrAbsolute
+    private fun normalizeDotSegments(path: String): String {
+        val leadingSlash = path.startsWith("/")
+        val trailingSlash = path.endsWith("/") || path.endsWith("/.") || path.endsWith("/..") || path == "." || path == ".."
+        val out = ArrayList<String>()
+        for (seg in path.split('/')) {
+            when (seg) {
+                "", "." -> Unit
+                ".." -> if (out.isNotEmpty()) out.removeAt(out.lastIndex)
+                else -> out.add(seg)
+            }
         }
+        val joined = out.joinToString("/")
+        val prefix = if (leadingSlash) "/" else ""
+        val suffix = if (trailingSlash && joined.isNotEmpty()) "/" else ""
+        return "$prefix$joined$suffix".ifEmpty { if (leadingSlash) "/" else "" }
+    }
+
+    internal fun resolveUrl(relativeOrAbsolute: String, baseUrl: String): String {
+        val ref = relativeOrAbsolute.trim()
+        if (ref.isEmpty()) return baseUrl
+        if (ref.startsWith("http://", ignoreCase = true) || ref.startsWith("https://", ignoreCase = true)) {
+            return ref
+        }
+        val base = parseRawHttpUrl(baseUrl)
+            ?: return runCatching { URI(baseUrl).resolve(ref).toASCIIString() }.getOrDefault(ref)
+        if (ref.startsWith("//")) {
+            return "${base.scheme}:$ref"
+        }
+        if (ref.startsWith("#")) {
+            val baseNoFrag = baseUrl.substringBefore('#')
+            return "$baseNoFrag$ref"
+        }
+        if (ref.startsWith("?")) {
+            return "${base.scheme}://${base.rawAuthority}${base.rawPath}$ref"
+        }
+        val qIdx = ref.indexOf('?')
+        val hIdx = ref.indexOf('#')
+        val splitIdx = when {
+            qIdx >= 0 && hIdx >= 0 -> minOf(qIdx, hIdx)
+            qIdx >= 0 -> qIdx
+            hIdx >= 0 -> hIdx
+            else -> -1
+        }
+        val refPath = if (splitIdx >= 0) ref.substring(0, splitIdx) else ref
+        val refSuffix = if (splitIdx >= 0) ref.substring(splitIdx) else ""
+        val combinedPath = if (refPath.startsWith("/")) {
+            normalizeDotSegments(refPath)
+        } else {
+            val baseDir = if (base.rawPath.contains('/')) {
+                base.rawPath.substringBeforeLast('/') + "/"
+            } else {
+                "/"
+            }
+            normalizeDotSegments(baseDir + refPath)
+        }
+        return "${base.scheme}://${base.rawAuthority}$combinedPath$refSuffix"
     }
 }

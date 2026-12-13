@@ -262,6 +262,57 @@ object PlayerHook {
             .toList()
     }
 
+    private fun putHeaderCaseInsensitive(target: MutableMap<String, String>, rawKey: String, rawVal: String) {
+        val k = rawKey.trim()
+        val v = rawVal.trim()
+        if (k.isEmpty() || v.isEmpty()) return
+        val canonicalKey = when {
+            k.equals("user-agent", ignoreCase = true) -> "User-Agent"
+            k.equals("referer", ignoreCase = true) -> "Referer"
+            k.equals("origin", ignoreCase = true) -> "Origin"
+            k.equals("cookie", ignoreCase = true) -> "Cookie"
+            k.equals("authorization", ignoreCase = true) -> "Authorization"
+            else -> k
+        }
+        val existingKey = target.keys.firstOrNull { it.equals(canonicalKey, ignoreCase = true) }
+        if (existingKey != null && existingKey != canonicalKey) {
+            target.remove(existingKey)
+        }
+        target[canonicalKey] = v
+    }
+
+    private fun recordBuilderHeaders(builder: Any?, incoming: Map<*, *>?) {
+        if (builder == null || incoming.isNullOrEmpty()) return
+        val captured = LinkedHashMap<String, String>()
+        for ((k, v) in incoming) {
+            val ks = k?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+            val vs = v?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+            putHeaderCaseInsensitive(captured, ks, vs)
+        }
+        if (captured.isEmpty()) return
+        val store = builderRequestHeaders[builder]
+            ?: Collections.synchronizedMap(LinkedHashMap<String, String>()).also { builderRequestHeaders[builder] = it }
+        synchronized(store) {
+            for ((ck, cv) in captured) {
+                putHeaderCaseInsensitive(store, ck, cv)
+            }
+        }
+        // 若 Builder 已经绑定 BTR 或 AutoVod 会话（setHeaders/setUserAgent 在 setUrl 之后调用），立即补同步请求头
+        BtrSessionManager.getSessionForBuilder(builder)?.let { sid ->
+            syncHeaderMapToSession(captured, sid)
+        }
+        builderAutoVod[builder]?.let { binding ->
+            AutoVodRouter.configureSessionHeaders(binding.cid, captured)
+        }
+    }
+
+    private fun snapshotBuilderHeaders(builder: Any?): Map<String, String>? {
+        val store = builder?.let { builderRequestHeaders[it] } ?: return null
+        return synchronized(store) {
+            if (store.isEmpty()) null else LinkedHashMap(store)
+        }
+    }
+
     internal fun recordPlayerOptionHeader(
         player: Any?,
         optionName: String?,
@@ -276,12 +327,12 @@ object PlayerHook {
         when (nameLower) {
             "user_agent", "user-agent" -> {
                 if (io.github.jh_mmm.biliaccelerator.btr.BtrLocalProxyServer.isUsableClientUserAgent(value)) {
-                    captured["User-Agent"] = value
+                    putHeaderCaseInsensitive(captured, "User-Agent", value)
                 }
             }
             "referer" -> {
                 if (io.github.jh_mmm.biliaccelerator.btr.BtrLocalProxyServer.isAllowedReferer(value)) {
-                    captured["Referer"] = value
+                    putHeaderCaseInsensitive(captured, "Referer", value)
                 }
             }
             "headers" -> {
@@ -296,15 +347,15 @@ object PlayerHook {
                     when {
                         k.equals("user-agent", ignoreCase = true) -> {
                             if (io.github.jh_mmm.biliaccelerator.btr.BtrLocalProxyServer.isUsableClientUserAgent(v)) {
-                                captured["User-Agent"] = v
+                                putHeaderCaseInsensitive(captured, "User-Agent", v)
                             }
                         }
                         k.equals("referer", ignoreCase = true) -> {
                             if (io.github.jh_mmm.biliaccelerator.btr.BtrLocalProxyServer.isAllowedReferer(v)) {
-                                captured["Referer"] = v
+                                putHeaderCaseInsensitive(captured, "Referer", v)
                             }
                         }
-                        else -> captured[k] = v
+                        else -> putHeaderCaseInsensitive(captured, k, v)
                     }
                 }
             }
@@ -315,7 +366,9 @@ object PlayerHook {
         val store = playerRequestHeaders[player]
             ?: Collections.synchronizedMap(LinkedHashMap<String, String>()).also { playerRequestHeaders[player] = it }
         synchronized(store) {
-            store.putAll(captured)
+            for ((ck, cv) in captured) {
+                putHeaderCaseInsensitive(store, ck, cv)
+            }
         }
 
         val boundSessions = LinkedHashSet<String>()
@@ -409,11 +462,17 @@ object PlayerHook {
         BtrSessionManager.unbindBuilderSession(builder)
     }
 
-    internal fun flushDeferredBackups(builder: Any?, btrUrl: String?, config: AcceleratorConfig? = null) {
+    internal fun flushDeferredBackups(
+        builder: Any?,
+        btrUrl: String?,
+        config: AcceleratorConfig? = null,
+        useRawUntouched: Boolean = false
+    ) {
         if (builder == null) return
         val deferredMethod = builderDeferredBackupMethod.remove(builder)
         val fallbackMethod = deferredMethod ?: builderLastBackupMethod[builder]
         val pendingBackups = builderPendingBackups[builder]
+        val rawBackups = builderRawBackups[builder]
         val wasConvergedToBtr = builderNativeConvergedToBtr.remove(builder) == true
         if (!btrUrl.isNullOrBlank()) {
             if (deferredMethod != null || pendingBackups != null) {
@@ -422,6 +481,8 @@ object PlayerHook {
                     builderNativeConvergedToBtr[builder] = true
                 }
             }
+        } else if (useRawUntouched && deferredMethod != null && rawBackups != null) {
+            applyBuilderBackupUrls(builder, rawBackups, fallbackMethod)
         } else if ((deferredMethod != null || wasConvergedToBtr) && pendingBackups != null) {
             val effectiveBackups = if (config != null && AutoVodRouter.shouldUseAutoRouting(config)) {
                 val primary = builderPrimaryUrl[builder] ?: pendingBackups.firstOrNull().orEmpty()
@@ -450,6 +511,7 @@ object PlayerHook {
         if (autoBinding != null) {
             segmentToAutoVod[builtSegment] = autoBinding
         }
+        builderRequestHeaders.remove(builder)
     }
 
     private fun trackAutoVodSelection(
@@ -461,8 +523,10 @@ object PlayerHook {
         ensureAutoVodListenerRegistered()
         val isAudio = playinfoTrack?.isAudio == true || BiliAcceleratorCore.isAudioTrack(activeUrl)
         val fileKey = AutoVodRouter.fileKey(activeUrl) ?: playinfoTrack?.fileKey
-        val cid = playinfoTrack?.cid?.takeIf { it > 0L }?.toString()
-            ?: AutoVodRouter.cidOf(fileKey)
+        // 与 AutoVodRouter.sessionKeyAndFileKey 保持完全一致的 CID 优先顺序，防止分片与播放器事件落入不同 session
+        val cid = AutoVodRouter.cidOf(fileKey)
+            ?: playinfoTrack?.cid?.takeIf { it > 0L }?.toString()
+            ?: playinfoTrack?.pathKey?.takeIf { it.isNotBlank() }
             ?: fileKey
             ?: return
         val binding = AutoVodBinding(
@@ -478,6 +542,7 @@ object PlayerHook {
             null
         }
         if (target != null) {
+            val cachedCfg = RemoteClient.getCachedConfig()
             if (isDirectDataSource) {
                 playerToAutoVod[target] = binding
                 playerResolvedNonBtr[target] = true
@@ -492,7 +557,9 @@ object PlayerHook {
                             handle = prevHandle,
                             httpStatus = 0,
                             loadedBytes = prevHandle.loadedBytes,
-                            aborted = true
+                            aborted = true,
+                            deliberateCancel = true,
+                            config = cachedCfg
                         )
                     }
                 }
@@ -509,7 +576,9 @@ object PlayerHook {
                             handle = prevHandle,
                             httpStatus = 0,
                             loadedBytes = prevHandle.loadedBytes,
-                            aborted = true
+                            aborted = true,
+                            deliberateCancel = true,
+                            config = cachedCfg
                         )
                     }
                 }
@@ -554,11 +623,14 @@ object PlayerHook {
             return withBackupHookSuppressed { proceedOriginal() }
         }
 
-        val hasDrmBackup = rawList.any { rawUrl ->
-            PlayinfoRegistry.lookup(rawUrl)?.hasDrm == true ||
-                BiliAcceleratorCore.hasDrmSignal(rawUrl)
+        val hasDrmOrPreviewBackup = rawList.any { rawUrl ->
+            val track = PlayinfoRegistry.lookup(rawUrl)
+            track?.hasDrm == true ||
+                track?.isPreview == true ||
+                BiliAcceleratorCore.hasDrmSignal(rawUrl) ||
+                BiliAcceleratorCore.isEpisodePreview(rawUrl)
         }
-        if (hasDrmBackup) {
+        if (hasDrmOrPreviewBackup) {
             builder?.let {
                 builderDeferredBackupMethod.remove(it)
                 builderNativeConvergedToBtr.remove(it)
@@ -662,7 +734,9 @@ object PlayerHook {
     }
 
     private fun normalizeLivePathKey(url: String): String {
-        return BiliAcceleratorCore.parseUri(url)?.path?.trim()?.trimEnd('/')?.lowercase().orEmpty()
+        val unwrapped = BiliAcceleratorCore.unwrapSmtcdnsUrl(url).ifBlank { url }
+            .let { BiliAcceleratorCore.extractSchedulerSourceUrl(it) ?: it }
+        return io.github.jh_mmm.biliaccelerator.btr.BtrLiveCore.normalizeCacheKey(unwrapped).trimEnd('/')
     }
 
     private fun recordCleanLiveUrl(url: String) {
@@ -805,16 +879,7 @@ object PlayerHook {
             if (!synchronized(hookedMethods) { hookedMethods.add(m) }) continue
             try {
                 module.hook(m).intercept { chain ->
-                    val b = chain.thisObject
-                    val rawMap = chain.args.firstOrNull() as? Map<*, *>
-                    if (b != null && rawMap != null && rawMap.isNotEmpty()) {
-                        val existing = builderRequestHeaders[b] ?: LinkedHashMap<String, String>().also { builderRequestHeaders[b] = it }
-                        for ((k, v) in rawMap) {
-                            val ks = k?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: continue
-                            val vs = v?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: continue
-                            existing[ks] = vs
-                        }
-                    }
+                    recordBuilderHeaders(chain.thisObject, chain.args.firstOrNull() as? Map<*, *>)
                     chain.proceed()
                 }
             } catch (_: Throwable) {}
@@ -829,11 +894,9 @@ object PlayerHook {
             try {
                 val hdrKey = if (m.name == "setUserAgent") "User-Agent" else "Referer"
                 module.hook(m).intercept { chain ->
-                    val b = chain.thisObject
                     val value = (chain.args.firstOrNull() as? String)?.trim()?.takeIf { it.isNotEmpty() }
-                    if (b != null && value != null) {
-                        val existing = builderRequestHeaders[b] ?: LinkedHashMap<String, String>().also { builderRequestHeaders[b] = it }
-                        existing[hdrKey] = value
+                    if (value != null) {
+                        recordBuilderHeaders(chain.thisObject, mapOf(hdrKey to value))
                     }
                     chain.proceed()
                 }
@@ -889,13 +952,7 @@ object PlayerHook {
                         val v = f.get(target)
                         when {
                             name.contains("drm") -> {
-                                val active = when (v) {
-                                    is Boolean -> v
-                                    is Number -> v.toInt() > 0
-                                    is String -> v.isNotBlank() && v != "0" && !v.equals("false", true)
-                                    else -> v != null
-                                }
-                                if (active) hasDrm = true
+                                if (PlayinfoRegistry.isDrmValueActive(name, v)) hasDrm = true
                             }
                             name.contains("preview") -> {
                                 val active = when (v) {
@@ -1035,10 +1092,12 @@ object PlayerHook {
                 changed = cleanOfficialBackup != originalUrl,
                 finalUrl = cleanOfficialBackup,
                 targetHost = promotedHost,
-                reason = "pcdn-promote"
+                reason = "pcdn-promote",
+                isPcdn = true,
+                isMcdn = false
             )
             Log.i(TAG, "Promoted official backup mirror to primary: $cleanOfficialBackup")
-        } else if (!isLive && result.reason == "akamai-redirect" && isAllAkamaiDonorCase(config, originalUrl, rawBackups, if (isPlayinfoUrlsFresh) listOfNotNull(playinfoTrack?.primaryUrl) + playinfoTrack?.backupUrls.orEmpty() else emptyList())) {
+        } else if (!isLive && result.reason == "akamai-redirect" && isAllAkamaiDonorCase(config, originalUrl, rawBackups, if (isPlayinfoUrlsFresh) listOfNotNull(playinfoTrack.primaryUrl) + playinfoTrack.backupUrls else emptyList())) {
             // 对齐上游 BTR cdn-resolver：仅当所有候选均为 akamaized.net（无非 Akamai 官方 donor）且开启 rewriteAkamai+BTR 时，
             // Akamai 地址作为 donor 合成 UPOS 镜像；原 Akamai 地址保留为回退，403 节点交由 BanList / 失败追踪淘汰
             targetUrl = result.finalUrl
@@ -1087,6 +1146,29 @@ object PlayerHook {
             for (liveBackup in PlayinfoRegistry.lookupLiveBackups(targetUrl)) {
                 if (liveBackup != targetUrl && !pendingBackups.contains(liveBackup)) {
                     pendingBackups.add(liveBackup)
+                }
+            }
+            // 若直播主源本身为 PCDN/MCDN 慢节点且开启拦截，优先将干净官方直播线路提权为主源（原慢源退居兜底）
+            if (config.blockPcdn && (result.isPcdn || result.isMcdn || BiliAcceleratorCore.isSlowLiveHost(targetUrl, targetUrl, config.portHeuristic))) {
+                val promotedLive = cleanCandidate
+                    ?: pendingBackups.firstOrNull { cand ->
+                        !BiliAcceleratorCore.isSlowLiveHost(cand, cand, config.portHeuristic) &&
+                            !io.github.jh_mmm.biliaccelerator.btr.BtrLiveCore.isP2pUrl(cand)
+                    }
+                if (!promotedLive.isNullOrBlank() && promotedLive != targetUrl) {
+                    val prevPrimary = targetUrl
+                    targetUrl = promotedLive
+                    if (!pendingBackups.contains(prevPrimary)) {
+                        pendingBackups.add(prevPrimary)
+                    }
+                    val promotedHost = BiliAcceleratorCore.normalizeHost(BiliAcceleratorCore.parseUri(promotedLive)?.host)
+                    effectiveResult = result.copy(
+                        changed = true,
+                        finalUrl = promotedLive,
+                        targetHost = promotedHost,
+                        reason = "live-pcdn-filter",
+                        isPcdn = true
+                    )
                 }
             }
         }
@@ -1215,15 +1297,15 @@ object PlayerHook {
         }
         val playinfoTrack = PlayinfoRegistry.lookup(originalUrl)
             ?: if (result.changed) PlayinfoRegistry.lookup(result.finalUrl) else null
-        if (playinfoTrack?.hasDrm == true) {
+        val hints = inspectBuilderHints(builderInstance)
+        if (playinfoTrack?.hasDrm == true || hints.hasDrm) {
             clearBuilderBtrState(builderInstance)
-            flushDeferredBackups(builderInstance, btrUrl = null, config = config)
+            flushDeferredBackups(builderInstance, btrUrl = null, config = config, useRawUntouched = true)
             builderInstance?.let { builderResolvedNonBtr[it] = true }
-            Log.i(TAG, "Playinfo DRM detected in media rewrite, leaving stream untouched")
+            Log.i(TAG, "DRM detected in media rewrite, leaving stream untouched")
             return null
         }
 
-        val hints = inspectBuilderHints(builderInstance)
         val isPreview = !isLive && (
             hints.isPreview ||
                 playinfoTrack?.isPreview == true ||
@@ -1232,13 +1314,13 @@ object PlayerHook {
             )
         if (isPreview) {
             clearBuilderBtrState(builderInstance)
-            flushDeferredBackups(builderInstance, btrUrl = null, config = config)
+            flushDeferredBackups(builderInstance, btrUrl = null, config = config, useRawUntouched = true)
             builderInstance?.let { builderResolvedNonBtr[it] = true }
             Log.i(TAG, "Preview stream detected in media rewrite, leaving stream untouched")
             return null
         }
 
-        val capturedHeaders = builderInstance?.let { builderRequestHeaders[it] }
+        val capturedHeaders = snapshotBuilderHeaders(builderInstance)
         if (isLive) {
             if (config.enableLiveAcceleration) {
                 val btrOutcome = tryRewriteToBtr(originalUrl, result, config, builderInstance, capturedHeaders)
@@ -1255,14 +1337,9 @@ object PlayerHook {
             clearBuilderBtrState(builderInstance)
             flushDeferredBackups(builderInstance, btrUrl = null, config = config)
             builderInstance?.let { builderResolvedNonBtr[it] = true }
-            if (result.changed) {
-                onRewrite?.invoke(result)
-                val newArgs = args.toTypedArray()
-                newArgs[strIndex] = result.finalUrl
-                return newArgs
-            }
-            if (result.isPcdn && config.blockPcdn) {
-                val cleanLiveUrl = findCleanLiveUrlForUrl(originalUrl, builderInstance, config.portHeuristic)
+            val liveEffectiveTarget = if (result.changed) result.finalUrl else originalUrl
+            if (config.blockPcdn && (result.isPcdn || BiliAcceleratorCore.isSlowLiveHost(liveEffectiveTarget, liveEffectiveTarget, config.portHeuristic))) {
+                val cleanLiveUrl = findCleanLiveUrlForUrl(liveEffectiveTarget, builderInstance, config.portHeuristic)
                 val cleanLiveHost = cleanLiveUrl?.let { BiliAcceleratorCore.normalizeHost(BiliAcceleratorCore.parseUri(it)?.host) }
                 if (!cleanLiveUrl.isNullOrBlank() && !cleanLiveHost.isNullOrBlank() && cleanLiveUrl != originalUrl) {
                     val liveResult = RewriteResult(
@@ -1281,6 +1358,12 @@ object PlayerHook {
                     newArgs[strIndex] = cleanLiveUrl
                     return newArgs
                 }
+            }
+            if (result.changed) {
+                onRewrite?.invoke(result)
+                val newArgs = args.toTypedArray()
+                newArgs[strIndex] = result.finalUrl
+                return newArgs
             }
             if (shouldReportResult(result)) onRewrite?.invoke(result)
             return null
@@ -1351,6 +1434,7 @@ object PlayerHook {
                     finalUrl = finalUrl,
                     targetHost = finalTargetHost,
                     reason = "pcdn-promote",
+                    isPcdn = true,
                     isMcdn = false
                 )
             } else {
@@ -1409,7 +1493,7 @@ object PlayerHook {
                     (origDeadlineSec <= 0L || playinfoEntry.deadlineEpochSec >= origDeadlineSec))
             )
         val playinfoUrls = if (isPlayinfoFresh) {
-            listOfNotNull(playinfoEntry?.primaryUrl) + playinfoEntry?.backupUrls.orEmpty()
+            listOfNotNull(playinfoEntry.primaryUrl) + playinfoEntry.backupUrls
         } else {
             emptyList()
         }
@@ -1467,13 +1551,15 @@ object PlayerHook {
         }
         val playinfoTrack = PlayinfoRegistry.lookup(original)
             ?: if (result.changed) PlayinfoRegistry.lookup(result.finalUrl) else null
-        if (playinfoTrack?.hasDrm == true) {
+        val hints = inspectBuilderHints(playerInstance)
+        if (playinfoTrack?.hasDrm == true || hints.hasDrm) {
             clearBuilderBtrState(playerInstance)
             playerInstance?.let { playerResolvedNonBtr[it] = true }
             return null
         }
         val isPreview = !isLive && (
-            playinfoTrack?.isPreview == true ||
+            hints.isPreview ||
+                playinfoTrack?.isPreview == true ||
                 BiliAcceleratorCore.isEpisodePreview(original) ||
                 (result.changed && BiliAcceleratorCore.isEpisodePreview(result.finalUrl))
             )
@@ -1484,13 +1570,17 @@ object PlayerHook {
         }
         val mergedPlayerHeaders = LinkedHashMap<String, String>()
         playerInstance?.let { playerRequestHeaders[it] }?.let { store ->
-            synchronized(store) { mergedPlayerHeaders.putAll(store) }
+            synchronized(store) {
+                for ((k, v) in store) {
+                    putHeaderCaseInsensitive(mergedPlayerHeaders, k, v)
+                }
+            }
         }
         if (headersMap != null) {
             for ((k, v) in headersMap) {
                 val ks = k?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: continue
                 val vs = v?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: continue
-                mergedPlayerHeaders[ks] = vs
+                putHeaderCaseInsensitive(mergedPlayerHeaders, ks, vs)
             }
         }
         val effectiveHeaders = mergedPlayerHeaders.takeIf { it.isNotEmpty() } ?: headersMap
@@ -1506,12 +1596,9 @@ object PlayerHook {
         playerInstance?.let { playerResolvedNonBtr[it] = true }
 
         if (isLive) {
-            if (result.changed) {
-                onRewrite?.invoke(result)
-                return result.finalUrl
-            }
-            if (result.isPcdn && config.blockPcdn) {
-                val cleanLiveUrl = findCleanLiveUrlForUrl(original, playerInstance, config.portHeuristic)
+            val liveEffectiveTarget = if (result.changed) result.finalUrl else original
+            if (config.blockPcdn && (result.isPcdn || BiliAcceleratorCore.isSlowLiveHost(liveEffectiveTarget, liveEffectiveTarget, config.portHeuristic))) {
+                val cleanLiveUrl = findCleanLiveUrlForUrl(liveEffectiveTarget, playerInstance, config.portHeuristic)
                 val cleanLiveHost = cleanLiveUrl?.let { BiliAcceleratorCore.normalizeHost(BiliAcceleratorCore.parseUri(it)?.host) }
                 if (!cleanLiveUrl.isNullOrBlank() && !cleanLiveHost.isNullOrBlank() && cleanLiveUrl != original) {
                     val liveResult = RewriteResult(
@@ -1528,6 +1615,10 @@ object PlayerHook {
                     onRewrite?.invoke(liveResult)
                     return cleanLiveUrl
                 }
+            }
+            if (result.changed) {
+                onRewrite?.invoke(result)
+                return result.finalUrl
             }
             if (shouldReportResult(result)) onRewrite?.invoke(result)
             return null
@@ -1575,6 +1666,7 @@ object PlayerHook {
                     finalUrl = finalUrl,
                     targetHost = finalTargetHost,
                     reason = "pcdn-promote",
+                    isPcdn = true,
                     isMcdn = false
                 )
             } else {
@@ -1818,7 +1910,7 @@ object PlayerHook {
                 }
                 if (autoActive) {
                     // 若播放器明确处于暂停状态（如后台挂起或用户手动暂停），不触发卡顿竞速
-                    val isPlaying = player?.let { invokeZeroArgBooleanMethod(it, "isPlaying") }
+                    val isPlaying = invokeZeroArgBooleanMethod(player, "isPlaying")
                     if (isPlaying != false) {
                         val bufS = resolvePlayerBufferAheadSeconds(player) ?: 0.0
                         runCatching {
@@ -1826,7 +1918,8 @@ object PlayerHook {
                                 urlOrHost = activeUrl,
                                 bufferAheadS = bufS,
                                 config = config,
-                                nowMs = nowMs
+                                nowMs = nowMs,
+                                configProvider = { RemoteClient.getCachedConfig() }
                             )
                         }
                     }
@@ -1842,12 +1935,14 @@ object PlayerHook {
                     val openHandle = player?.let { playerToInflightHandle.remove(it) }
                     if (openHandle != null && !openHandle.ended) {
                         val bufS = resolvePlayerBufferAheadSeconds(player) ?: 10.0
+                        val hasBytes = openHandle.loadedBytes > 0L
                         runCatching {
                             AutoVodRouter.endInflightRequest(
                                 handle = openHandle,
-                                httpStatus = 200,
-                                loadedBytes = max(openHandle.loadedBytes, 1L),
-                                aborted = false,
+                                httpStatus = if (hasBytes) 200 else 0,
+                                loadedBytes = openHandle.loadedBytes,
+                                aborted = !hasBytes,
+                                deliberateCancel = !hasBytes,
                                 bufferAheadS = bufS,
                                 config = config,
                                 nowMs = nowMs
@@ -1858,20 +1953,7 @@ object PlayerHook {
             }
             MEDIA_INFO_NETWORK_BANDWIDTH -> {
                 if (extra > 0 && autoActive) {
-                    val bufS = resolvePlayerBufferAheadSeconds(player) ?: 10.0
-                    val openHandle = player?.let { playerToInflightHandle[it] }
-                    if (openHandle != null && !openHandle.ended) {
-                        val deltaBytes = (extra.toLong() * 1000L) / 8L
-                        runCatching {
-                            AutoVodRouter.reportInflightProgress(
-                                handle = openHandle,
-                                loadedBytes = openHandle.loadedBytes + deltaBytes,
-                                bufferAheadS = bufS,
-                                config = config,
-                                nowMs = nowMs
-                            )
-                        }
-                    }
+                    // 仅通过 reportBandwidthHint 上报播放器原生测速，避免同一份 703 样本同时累入 openHandle.loadedBytes 造成重复计费
                     runCatching {
                         AutoVodRouter.reportBandwidthHint(
                             kbps = extra,
@@ -1891,19 +1973,25 @@ object PlayerHook {
         config: AcceleratorConfig = RemoteClient.getCachedConfig(),
         nowMs: Long = System.currentTimeMillis()
     ) {
+        if (player == null) return
+        val isPlaying = invokeZeroArgBooleanMethod(player, "isPlaying")
+        if (isPlaying == false) return
         val bufferAheadS = resolvePlayerBufferAheadSeconds(player, percent) ?: return
+        val durationMs = invokeZeroArgLongMethod(player, "getDuration") ?: -1L
+        val posMs = invokeZeroArgLongMethod(player, "getCurrentPosition") ?: -1L
+        val nearEof = durationMs > 0L && posMs >= 0L && (durationMs - posMs) <= 10_000L
+
         val sid = resolvePlayerSessionId(player)
-        if (sid != null && bufferAheadS < AutoVodRouter.STUCK_URGENT_BUFFER_S) {
+        if (sid != null && !nearEof && bufferAheadS < AutoVodRouter.STUCK_URGENT_BUFFER_S) {
             BtrSessionManager.notifyPlayerBufferHunger(sid, nowMs = nowMs)
         }
-        val activeUrl = player?.let { playerToAutoVod[it]?.activeUrl }
+        val activeUrl = playerToAutoVod[player]?.activeUrl
         if (activeUrl != null && AutoVodRouter.shouldUseAutoRouting(config)) {
-            val posMs = player?.let { invokeZeroArgLongMethod(it, "getCurrentPosition") } ?: -1L
             if (posMs >= 0L) {
                 runCatching { AutoVodRouter.reportPlayerPositionMs(posMs, activeUrl) }
             }
-            val tcpBytesPerSec = player?.let { invokeZeroArgLongMethod(it, "getTcpSpeed") } ?: 0L
-            val openHandle = player?.let { playerToInflightHandle[it] }
+            val tcpBytesPerSec = invokeZeroArgLongMethod(player, "getTcpSpeed") ?: 0L
+            val openHandle = playerToInflightHandle[player]
             if (openHandle != null && !openHandle.ended) {
                 if (tcpBytesPerSec > 0L) {
                     runCatching {
@@ -1986,15 +2074,36 @@ object PlayerHook {
         val openHandle = player?.let { playerToInflightHandle.remove(it) }
         if (openHandle != null && !openHandle.ended) {
             val bufS = resolvePlayerBufferAheadSeconds(player) ?: 10.0
+            val hasBytes = openHandle.loadedBytes > 0L
             runCatching {
                 AutoVodRouter.endInflightRequest(
                     handle = openHandle,
-                    httpStatus = 200,
-                    loadedBytes = max(openHandle.loadedBytes, 1L),
-                    aborted = false,
+                    httpStatus = if (hasBytes) 200 else 0,
+                    loadedBytes = openHandle.loadedBytes,
+                    aborted = !hasBytes,
+                    deliberateCancel = !hasBytes,
                     bufferAheadS = bufS,
                     config = config,
                     nowMs = nowMs
+                )
+            }
+        }
+    }
+
+    internal fun handlePlayerStop(player: Any?) {
+        if (player == null) return
+        val activeUrl = playerToAutoVod[player]?.activeUrl
+        runCatching { AutoVodRouter.reportPlayerBufferingEnd(urlOrHost = activeUrl) }
+        val openHandle = playerToInflightHandle.remove(player)
+        if (openHandle != null && !openHandle.ended) {
+            runCatching {
+                AutoVodRouter.endInflightRequest(
+                    handle = openHandle,
+                    httpStatus = 0,
+                    loadedBytes = openHandle.loadedBytes,
+                    aborted = true,
+                    deliberateCancel = true,
+                    config = RemoteClient.getCachedConfig()
                 )
             }
         }
@@ -2011,12 +2120,23 @@ object PlayerHook {
                     handle = openHandle,
                     httpStatus = 0,
                     loadedBytes = openHandle.loadedBytes,
-                    aborted = true
+                    aborted = true,
+                    deliberateCancel = true,
+                    config = RemoteClient.getCachedConfig()
                 )
             }
         }
-        playerToSessionId.remove(player)
-        playerAllSessionIds.remove(player)
+        val boundLiveSessionIds = LinkedHashSet<String>()
+        playerToSessionId.remove(player)?.let { boundLiveSessionIds.add(it) }
+        BtrSessionManager.getSessionForBuilder(player)?.let { boundLiveSessionIds.add(it) }
+        playerAllSessionIds.remove(player)?.let { set ->
+            synchronized(set) { boundLiveSessionIds.addAll(set) }
+        }
+        for (sid in boundLiveSessionIds) {
+            if (BtrSessionManager.get(sid)?.isLive == true) {
+                BtrSessionManager.remove(sid)
+            }
+        }
         playerRequestHeaders.remove(player)
         playerToAutoVod.remove(player)
         playerResolvedNonBtr.remove(player)
@@ -2128,15 +2248,22 @@ object PlayerHook {
                 } catch (_: Throwable) {}
             }
 
-            // 2.7 Hook reset/release/stop：释放播放器绑定并中止在途统计与卡顿计时器
+            // 2.7 Hook reset/release/stop：reset/release 释放播放器绑定并回收直播会话；stop 仅中止在途测速与卡顿计时器保留复用上下文
             val resetMethods = allMethods.filter {
                 (it.name == "reset" || it.name == "release" || it.name == "stop") && it.parameterTypes.isEmpty()
             }
             for (m in resetMethods) {
                 if (!synchronized(hookedMethods) { hookedMethods.add(m) }) continue
                 try {
+                    val isStopOnly = m.name == "stop"
                     module.hook(m).intercept { chain ->
-                        runCatching { handlePlayerResetOrRelease(chain.thisObject) }
+                        runCatching {
+                            if (isStopOnly) {
+                                handlePlayerStop(chain.thisObject)
+                            } else {
+                                handlePlayerResetOrRelease(chain.thisObject)
+                            }
+                        }
                         chain.proceed()
                     }
                 } catch (_: Throwable) {}

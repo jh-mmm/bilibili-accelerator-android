@@ -314,13 +314,37 @@ fun SettingsScreen(
                                         onCheckedChange = { checked ->
                                             onConfigChange(
                                                 config.copy(
-                                                    selectionMode = if (checked) "auto" else "manual",
-                                                    stallRecovery = checked
+                                                    selectionMode = if (checked) "auto" else "manual"
                                                 )
                                             )
                                         },
                                         enabled = config.enabled && !config.enableBtr
                                     )
+
+                                    if (!config.enableBtr) {
+                                        PreferenceSwitchItem(
+                                            title = stringResource(R.string.label_stall_recovery),
+                                            summary = when {
+                                                !config.enabled -> requiresModuleEnabledSummary
+                                                !isAutoVodMode -> stringResource(R.string.summary_stall_recovery_disabled_manual)
+                                                else -> stringResource(R.string.summary_stall_recovery)
+                                            },
+                                            checked = config.stallRecovery,
+                                            onCheckedChange = { onConfigChange(config.copy(stallRecovery = it)) },
+                                            enabled = config.enabled && isAutoVodMode
+                                        )
+
+                                        PreferenceActionItem(
+                                            title = stringResource(R.string.label_custom_cdn_pool),
+                                            summary = when {
+                                                !config.enabled -> requiresModuleEnabledSummary
+                                                config.customCdnPool.isEmpty() -> stringResource(R.string.summary_custom_cdn_empty)
+                                                else -> stringResource(R.string.summary_custom_cdn_count_format, config.customCdnPool.size)
+                                            },
+                                            onClick = { showCustomCdnDialog = true },
+                                            enabled = config.enabled
+                                        )
+                                    }
 
                                     PreferenceSwitchItem(
                                         title = stringResource(R.string.label_force_upos),
@@ -394,7 +418,7 @@ fun SettingsScreen(
 
                                     // 2. BTR 合并选项 -> 二级页面
                                     val btrThreadDesc = if (config.btrAutoConcurrency) {
-                                        stringResource(R.string.btr_auto_thread_short_format, config.btrConcurrency)
+                                        stringResource(R.string.btr_auto_thread_short)
                                     } else {
                                         stringResource(R.string.btr_thread_value_format, config.btrConcurrency)
                                     }
@@ -772,12 +796,11 @@ fun SettingsScreen(
                                         title = stringResource(R.string.label_custom_cdn_pool),
                                         summary = when {
                                             !config.enabled -> requiresModuleEnabledSummary
-                                            !config.enableBtr -> requiresBtrSummary
                                             config.customCdnPool.isEmpty() -> stringResource(R.string.summary_custom_cdn_empty)
                                             else -> stringResource(R.string.summary_custom_cdn_count_format, config.customCdnPool.size)
                                         },
                                         onClick = { showCustomCdnDialog = true },
-                                        enabled = btrSubEnabled
+                                        enabled = config.enabled
                                     )
 
                                     PreferenceSwitchItem(
@@ -906,6 +929,7 @@ private fun CustomCdnPoolDialog(
 
     val errorFormat = stringResource(R.string.custom_cdn_error_format)
     val errorMoreFormat = stringResource(R.string.custom_cdn_error_more_format)
+    val tooManyErrorFormat = stringResource(R.string.custom_cdn_too_many_error_format)
 
     fun validateAndSave() {
         val parsed = textValue.lines()
@@ -920,6 +944,10 @@ private fun CustomCdnPoolDialog(
             return
         }
         val hosts = parsed.map { it.second }.distinct()
+        if (hosts.size > 32) {
+            validationError = String.format(tooManyErrorFormat, hosts.size)
+            return
+        }
         onSave(hosts)
     }
 

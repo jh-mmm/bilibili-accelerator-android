@@ -357,19 +357,23 @@ object StatsManager {
 
             if (result.isPcdn) {
                 pcdnBlocked.incrementAndGet()
-                if (rawOriginalHost.isNotBlank()) {
-                    if (avoidedHosts.size < MAX_AVOIDED_HOSTS || avoidedHosts.contains(rawOriginalHost)) {
-                        avoidedHosts.add(rawOriginalHost)
-                    }
-                }
             }
-            if (result.isMcdn) {
+            val isActualMcdnProxy = rawReason == "mcdn-proxy" ||
+                    (result.isMcdn && rawReason.contains("proxy", ignoreCase = true))
+            if (isActualMcdnProxy) {
                 mcdnProxied.incrementAndGet()
+            }
+            if ((result.isPcdn || result.isMcdn || rawReason == "pcdn-promote" || rawReason == "live-pcdn-filter") &&
+                rawOriginalHost.isNotBlank()
+            ) {
+                if (avoidedHosts.size < MAX_AVOIDED_HOSTS || avoidedHosts.contains(rawOriginalHost)) {
+                    avoidedHosts.add(rawOriginalHost)
+                }
             }
             if (result.isBtr) {
                 btrTotalChunks.addAndGet(result.btrChunks.toLong())
                 btrTotalBytes.addAndGet(result.btrBytes)
-                if (result.reason.contains("熔断") || result.reason.contains("failover")) {
+                if (rawReason.contains("熔断") || rawReason.contains("failover")) {
                     btrFailoverCount.incrementAndGet()
                 }
             }
@@ -535,8 +539,10 @@ object StatsManager {
         sb.appendLine("MCDN 官方代理: ${if (config.proxyMcdn) "开启 (中继: ${config.proxyHost}, 策略: ${BiliAcceleratorCore.normalizeMcdnStrategy(config.mcdnStrategy)})" else "关闭"}")
         sb.appendLine("PCDN 拦截: ${if (config.blockPcdn) "已开启" else "已关闭"}")
         sb.appendLine("强制统一线路: ${if (config.forceUpos) "开启" else "关闭"}")
+        sb.appendLine("改写 Akamai: ${if (config.rewriteAkamai) "开启" else "关闭"}")
+        sb.appendLine("点播选路模式: ${BiliAcceleratorCore.normalizeSelectionMode(config.selectionMode)} (卡顿恢复: ${if (config.stallRecovery) "开启" else "关闭"})")
         sb.appendLine("端口启发式: ${if (config.portHeuristic) "开启" else "关闭"}")
-        sb.appendLine("BTR 并发加速: ${if (config.enableBtr) "开启 (并发: ${if (config.btrAutoConcurrency) "自适应(最高${config.btrConcurrency})" else "${config.btrConcurrency}"}, 切片: ${if (config.btrAutoChunkSize) "自适应(基准${config.btrChunkSizeKb}KB)" else "${config.btrChunkSizeKb}KB"}, 节点池: ${config.btrCdnPoolSize})" else "关闭"}")
+        sb.appendLine("BTR 并发加速: ${if (config.enableBtr) "开启 (并发: ${if (config.btrAutoConcurrency) "自适应(2~16, 起播冲刺12)" else "固定${config.btrConcurrency}"}, 切片: ${if (config.btrAutoChunkSize) "自适应(基准${config.btrChunkSizeKb}KB)" else "${config.btrChunkSizeKb}KB"}, 节点池: ${config.btrCdnPoolSize})" else "关闭"}")
         if (config.customCdnPool.isNotEmpty()) {
             sb.appendLine("自定义 CDN 节点池: ${config.customCdnPool.size} 个节点")
         }

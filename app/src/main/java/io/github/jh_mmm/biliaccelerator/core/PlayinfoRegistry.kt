@@ -43,7 +43,8 @@ data class PlayinfoTrackEntry(
     val cid: Long = 0L,
     val epId: Long = 0L,
     val updatedAtMs: Long = System.currentTimeMillis(),
-    val bandwidth: Long = 0L
+    val bandwidth: Long = 0L,
+    val size: Long = 0L
 )
 
 fun interface PlayinfoRefreshCallback {
@@ -87,7 +88,8 @@ private data class SharedTrackSummary(
     val updatedAtMs: Long = 0L,
     val cid: Long = 0L,
     val epId: Long = 0L,
-    val bandwidth: Long = 0L
+    val bandwidth: Long = 0L,
+    val size: Long = 0L
 )
 
 private data class SharedLiveSummary(
@@ -359,7 +361,8 @@ object PlayinfoRegistry {
             text.contains("\"video_info\"") ||
             text.contains("\"vod_info\"") ||
             text.contains("\"stream_list\"") ||
-            (text.contains("\"playurl_info\"") && text.contains("\"url_info\""))
+            (text.contains("\"playurl_info\"") && text.contains("\"url_info\"")) ||
+            (text.contains("\"base_url\"") && text.contains("\"url_info\""))
         if (!hasMediaContainer) return false
         return text.contains("bilivideo") ||
             text.contains("akamaized") ||
@@ -370,9 +373,19 @@ object PlayinfoRegistry {
             text.contains("nexusedgeio") ||
             text.contains("ahdohpiechei") ||
             text.contains("mcdn") ||
+            text.contains("smtcdns") ||
+            text.contains("xycdn") ||
+            text.contains("hdslb") ||
+            text.contains("live-bvc") ||
+            text.contains("live-stream") ||
+            text.contains("live-flv") ||
+            text.contains("xy_usource") ||
             text.contains("is_drm") ||
             text.contains("drm_tech_type") ||
-            text.contains("is_preview")
+            text.contains("drm_type") ||
+            text.contains("is_preview") ||
+            text.contains("trial_info") ||
+            text.contains("watch_time_limit")
     }
 
     private fun unwrapPlayinfoLookupUrl(rawUrl: String): String {
@@ -444,7 +457,9 @@ object PlayinfoRegistry {
         val supplementObj = dataObj?.obj("supplement") ?: resultObj?.obj("supplement")
         val bodyObj = videoInfoObj ?: vodInfoObj ?: dataObj ?: resultObj ?: rootObj
 
-        val containers = listOfNotNull(rootObj, dataObj, resultObj, videoInfoObj, vodInfoObj, viewInfoObj, bizInfoObj, supplementObj, bodyObj)
+        val containers = listOfNotNull(
+            rootObj, dataObj, resultObj, videoInfoObj, vodInfoObj, viewInfoObj, bizInfoObj, supplementObj, bodyObj
+        ).distinct()
 
         val rootDrm = containers.any { hasJsonDrmSignal(it) }
         val rootPreview = containers.any { hasJsonPreviewSignal(it) }
@@ -461,7 +476,10 @@ object PlayinfoRegistry {
                 ?: c.obj("episode_info")?.longVal("episode_id")
         } ?: 0L
         val cid = containers.firstNotNullOfOrNull { c ->
-            c.longVal("cid") ?: c.obj("arc")?.longVal("cid")
+            c.longVal("cid")
+                ?: c.obj("arc")?.longVal("cid")
+                ?: c.obj("episode_info")?.longVal("cid")
+                ?: c.obj("ogv_episode_info")?.longVal("cid")
         } ?: 0L
 
         val entries = mutableListOf<PlayinfoTrackEntry>()
@@ -605,7 +623,8 @@ object PlayinfoRegistry {
         epId: Long,
         nowMs: Long,
         out: MutableList<PlayinfoTrackEntry>,
-        bandwidth: Long = 0L
+        bandwidth: Long = 0L,
+        size: Long = 0L
     ) {
         // 调度域名 (mountaintoys.cn / szbdyd.com) 在被剥离前先通过 xy_usource 还原原生 CDN
         val unwrappedPrimary = BiliAcceleratorCore.unwrapSmtcdnsUrl(rawPrimary).ifBlank { rawPrimary }
@@ -667,7 +686,8 @@ object PlayinfoRegistry {
                     cid = cid,
                     epId = epId,
                     updatedAtMs = nowMs,
-                    bandwidth = bandwidth.coerceAtLeast(0L)
+                    bandwidth = bandwidth.coerceAtLeast(0L),
+                    size = size.coerceAtLeast(0L)
                 )
             )
         }
@@ -704,6 +724,7 @@ object PlayinfoRegistry {
             ?: obj.longVal("bitrate")
             ?: obj.longVal("bit_rate")
             ?: fallbackBandwidth).coerceAtLeast(0L)
+        val parsedSize = (obj.longVal("size") ?: 0L).coerceAtLeast(0L)
         appendResolvedTrackEntries(
             rawPrimary = primary,
             rawBackups = backups,
@@ -715,7 +736,8 @@ object PlayinfoRegistry {
             epId = epId,
             nowMs = nowMs,
             out = out,
-            bandwidth = parsedBandwidth
+            bandwidth = parsedBandwidth,
+            size = parsedSize
         )
     }
 
@@ -730,7 +752,6 @@ object PlayinfoRegistry {
         if (entries.isEmpty()) return emptyList()
         storeEntries(entries, refreshCallback, refreshSource)
         val cachedCfg = runCatching { RemoteClient.getCachedConfig() }.getOrDefault(AcceleratorConfig(enableBtr = false))
-        runCatching { AutoVodRouter.ingestPlayinfoJson(jsonText, cachedCfg) }
         runCatching { AutoVodRouter.ingestPlayinfoTracks(entries, cachedCfg) }
         return entries
     }
@@ -756,48 +777,88 @@ object PlayinfoRegistry {
         val host = BiliAcceleratorCore.normalizeHost(parsed.host)
         if (host.isBlank()) return true
         val oddPort = parsed.port != -1 && parsed.port != 80 && parsed.port != 443
-        val osMcdn = parsed.queryParam("os")?.equals("mcdn", ignoreCase = true) == true
+        val osParam = parsed.queryParam("os")?.trim()?.lowercase()
+        val osP2p = osParam == "mcdn" || osParam == "pcdn"
+        val firstLabel = host.split('.').firstOrNull().orEmpty()
+        val is302Relay = !host.startsWith("upos-", ignoreCase = true) && firstLabel.contains("302")
         return BiliAcceleratorCore.isIpAddress(host) ||
             BiliAcceleratorCore.isKnownP2pHost(host) ||
             BiliAcceleratorCore.isMcdnHost(host) ||
             BiliAcceleratorCore.isSchedulerHost(host) ||
-            oddPort || osMcdn
+            oddPort || osP2p || is302Relay
     }
 
-    private fun joinLiveUrl(host: String, baseUrl: String, extra: String): String? {
-        if (host.isBlank() || baseUrl.isBlank()) return null
-        val h = if (host.startsWith("http", ignoreCase = true)) host.trimEnd('/') else "https://" + host.trimEnd('/')
-        val path = if (baseUrl.startsWith("/")) baseUrl else "/$baseUrl"
-        val sep = if (path.contains('?')) {
-            if (path.endsWith("?") || path.endsWith("&") || extra.startsWith("?") || extra.startsWith("&")) "" else "&"
-        } else if (extra.isBlank() || extra.startsWith("?")) "" else "?"
-        return h + path + sep + extra
+    internal fun joinLiveUrl(host: String, baseUrl: String, extra: String): String? {
+        val trimmedHost = host.trim()
+        val trimmedBase = baseUrl.trim()
+        if (trimmedHost.isBlank() || trimmedBase.isBlank()) return null
+        val h = when {
+            trimmedHost.startsWith("http://", ignoreCase = true) || trimmedHost.startsWith("https://", ignoreCase = true) ->
+                trimmedHost.trimEnd('/')
+            trimmedHost.startsWith("//") ->
+                "https:${trimmedHost.trimEnd('/')}"
+            else ->
+                "https://${trimmedHost.trimEnd('/')}"
+        }
+        val path = if (trimmedBase.startsWith("/")) trimmedBase else "/$trimmedBase"
+        val cleanExtra = extra.trim().trimStart('?', '&')
+        if (cleanExtra.isEmpty()) return h + path
+        val sep = when {
+            !path.contains('?') -> "?"
+            path.endsWith("?") || path.endsWith("&") -> ""
+            else -> "&"
+        }
+        return h + path + sep + cleanExtra
     }
 
-    /** playurl_info.playurl.stream[].format[].codec[] -> 每个 codec 的所有官方线路 (保留各节点 extra 鉴权) */
-    fun parseLivePlayinfoJson(jsonText: String): List<List<String>> {
-        if (!jsonText.contains("\"url_info\"")) return emptyList()
-        val root = runCatching { JsonParser.parseString(jsonText) }.getOrNull()?.asObjOrNull() ?: return emptyList()
-        val data = root.obj("data")
-        val playurlInfo = data?.obj("playurl_info") ?: data?.obj("data")?.obj("playurl_info")
-            ?: root.obj("playurl_info") ?: root.obj("result")?.obj("playurl_info")
-        val streams = playurlInfo?.obj("playurl")?.arr("stream") ?: return emptyList()
-        val groups = mutableListOf<List<String>>()
-        for (s in streams) {
-            for (f in s.asObjOrNull()?.arr("format") ?: continue) {
-                for (c in f.asObjOrNull()?.arr("codec") ?: continue) {
-                    val codec = c.asObjOrNull() ?: continue
-                    val base = codec.strVal("base_url") ?: continue
-                    val urls = mutableListOf<String>()
-                    for (ui in codec.arr("url_info") ?: continue) {
-                        val info = ui.asObjOrNull() ?: continue
-                        joinLiveUrl(info.strVal("host").orEmpty(), base, info.strVal("extra").orEmpty())
-                            ?.let { urls.add(it) }
-                    }
-                    if (urls.isNotEmpty()) groups.add(urls)
+    private fun walkLiveJson(elem: JsonElement?, depth: Int, out: MutableList<List<String>>) {
+        if (elem == null || depth > MAX_PROTO_DEPTH) return
+        if (elem.isJsonArray) {
+            for (item in elem.asJsonArray) {
+                walkLiveJson(item, depth + 1, out)
+            }
+            return
+        }
+        if (!elem.isJsonObject) return
+        val obj = elem.asJsonObject
+        val base = obj.strVal("base_url")
+        val urlInfos = obj.arr("url_info")
+        if (!base.isNullOrBlank() && urlInfos != null) {
+            val urls = mutableListOf<String>()
+            for (ui in urlInfos) {
+                val info = ui.asObjOrNull() ?: continue
+                joinLiveUrl(info.strVal("host").orEmpty(), base, info.strVal("extra").orEmpty())
+                    ?.let { urls.add(it) }
+            }
+            if (urls.isNotEmpty()) out.add(urls)
+            return
+        }
+        // 兼容旧版 /room/v1/Room/playUrl 的 durl 直播线路数组
+        obj.arr("durl")?.let { durlArr ->
+            val liveDurls = mutableListOf<String>()
+            for (item in durlArr) {
+                val u = item.asObjOrNull()?.strVal("url")?.trim().orEmpty()
+                if (u.isNotBlank() && BiliAcceleratorCore.isLiveMediaUrl("", u)) {
+                    liveDurls.add(u)
                 }
             }
+            if (liveDurls.isNotEmpty()) out.add(liveDurls)
         }
+        for ((_, child) in obj.entrySet()) {
+            if (child.isJsonObject || child.isJsonArray) {
+                walkLiveJson(child, depth + 1, out)
+            }
+        }
+    }
+
+    /** 递归提取直播 getRoomPlayInfo (v1/v2) 与旧版 playUrl durl 的所有官方线路 (保留各节点 extra 鉴权) */
+    fun parseLivePlayinfoJson(jsonText: String): List<List<String>> {
+        val hasLiveSignal = jsonText.contains("\"url_info\"") ||
+            (jsonText.contains("\"durl\"") && (jsonText.contains("/live-bvc/") || jsonText.contains("/live-stream/") || jsonText.contains("/live-flv/")))
+        if (!hasLiveSignal) return emptyList()
+        val root = runCatching { JsonParser.parseString(jsonText) }.getOrNull() ?: return emptyList()
+        val groups = mutableListOf<List<String>>()
+        walkLiveJson(root, 0, groups)
         return groups
     }
 
@@ -819,7 +880,10 @@ object PlayinfoRegistry {
         if (node is Map<*, *>) { node.values.forEach { walkLiveProto(it, depth + 1, visited, out) }; return }
         val cls = node.javaClass
         if (cls.name.startsWith("java.") || cls.name.startsWith("android.")) return
+        if (isEmptyProtobufInstance(node)) return
         val methods = runCatching { cls.methods }.getOrNull().orEmpty().filter { it.parameterTypes.isEmpty() }
+        val hasMethods = methods.filter { it.name.startsWith("has") && (it.returnType == Boolean::class.javaPrimitiveType || it.returnType == Boolean::class.javaObjectType) }
+            .associateBy { it.name }
         val baseM = methods.firstOrNull { it.name == "getBaseUrl" }
         val infoM = methods.firstOrNull { it.name == "getUrlInfoList" }
         if (baseM != null && infoM != null) {
@@ -839,17 +903,19 @@ object PlayinfoRegistry {
         }
         for (m in methods) {
             val n = m.name
-            if (!n.startsWith("get") || n == "getClass" || n == "getDefaultInstanceForType" || n == "getParserForType" ||
+            if (!n.startsWith("get") || isProtobufMetaGetter(n) ||
                 n.endsWith("OrBuilder") || n.endsWith("Count") || n.endsWith("Bytes")
             ) continue
             val ret = m.returnType
             if (ret.isPrimitive || ret == String::class.java || Number::class.java.isAssignableFrom(ret)) continue
+            val hasM = hasMethods["has" + n.removePrefix("get")]
+            if (hasM != null && invokeZeroArg(hasM, node) == false) continue
             val child = invokeZeroArg(m, node) ?: continue
-            if (child !== node) walkLiveProto(child, depth + 1, visited, out)
+            if (child !== node && !isEmptyProtobufInstance(child)) walkLiveProto(child, depth + 1, visited, out)
         }
     }
 
-    /** 对每个 codec 分组: 还原调度域名、剔除 PCDN、保留 extra，按 path 存储并跨进程持久化 */
+    /** 对每个 codec 分组: 还原调度域名、剔除 PCDN、保留 extra，按归一化 path 存储并合并同路径不同节点线路 */
     internal fun ingestLiveGroups(groups: List<List<String>>, nowMs: Long = System.currentTimeMillis()): Int {
         var stored = 0
         val updatedPaths = LinkedHashMap<String, LiveEntry>()
@@ -867,7 +933,22 @@ object PlayinfoRegistry {
                 if (liveByPath.size > MAX_LIVE_PATHS) liveByPath.clear()
             }
             for (p in paths) {
-                val entry = LiveEntry(cleaned.filter { livePathKey(it) == p }, nowMs)
+                val incomingForPath = cleaned.filter { livePathKey(it) == p }
+                val prevInBatch = updatedPaths[p]?.urls.orEmpty()
+                val mergedUrls = if (prevInBatch.isEmpty()) {
+                    incomingForPath
+                } else {
+                    val seenHosts = HashSet<String>()
+                    val outUrls = ArrayList<String>(prevInBatch.size + incomingForPath.size)
+                    for (u in (prevInBatch + incomingForPath)) {
+                        val h = BiliAcceleratorCore.normalizeHost(BiliAcceleratorCore.parseUri(u)?.host)
+                        if (h.isBlank() || seenHosts.add(h)) {
+                            outUrls.add(u)
+                        }
+                    }
+                    outUrls
+                }
+                val entry = LiveEntry(mergedUrls, nowMs)
                 liveByPath[p] = entry
                 updatedPaths[p] = entry
                 stored++
@@ -882,7 +963,9 @@ object PlayinfoRegistry {
     private fun livePathKey(url: String): String? {
         val unwrapped = BiliAcceleratorCore.unwrapSmtcdnsUrl(url).ifBlank { url }
             .let { recoverSchedulerSourceUrl(it) ?: it }
-        return BiliAcceleratorCore.parseUri(unwrapped)?.path?.trim()?.trimEnd('/')?.lowercase()?.takeIf { it.isNotBlank() }
+        return io.github.jh_mmm.biliaccelerator.btr.BtrLiveCore.normalizeCacheKey(unwrapped)
+            .trimEnd('/')
+            .takeIf { it.isNotBlank() }
     }
 
     /** 返回与 url 同一 live 流路径的其它官方线路 (不含 url 本身，保持原顺序与 extra 鉴权) */
@@ -1037,7 +1120,8 @@ object PlayinfoRegistry {
                 epId = flags.epId,
                 nowMs = nowMs,
                 out = entries,
-                bandwidth = t.bandwidth
+                bandwidth = t.bandwidth,
+                size = t.size
             )
         }
         return entries.distinctBy { "${it.pathKey}|${it.primaryUrl}" }
@@ -1079,8 +1163,38 @@ object PlayinfoRegistry {
         val hasDrm: Boolean = false,
         val isPreview: Boolean = false,
         val isEpisode: Boolean = false,
-        val bandwidth: Long = 0L
+        val bandwidth: Long = 0L,
+        val size: Long = 0L
     )
+
+    private fun isProtobufMetaGetter(name: String): Boolean {
+        return name == "getClass" ||
+            name == "hashCode" ||
+            name == "toString" ||
+            name == "getDefaultInstanceForType" ||
+            name == "getSerializedSize" ||
+            name == "getParserForType" ||
+            name == "getDescriptorForType" ||
+            name == "getUnknownFields" ||
+            name == "getAllFields" ||
+            name == "getInitializationErrorString"
+    }
+
+    private fun isEmptyProtobufInstance(node: Any): Boolean {
+        val cls = node.javaClass
+        val defaultInst = runCatching {
+            val m = cls.getMethod("getDefaultInstanceForType")
+            if (!m.isAccessible) runCatching { m.isAccessible = true }
+            m.invoke(node)
+        }.getOrNull()
+        if (defaultInst != null && defaultInst === node) return true
+        val serializedSize = runCatching {
+            val m = cls.getMethod("getSerializedSize")
+            if (!m.isAccessible) runCatching { m.isAccessible = true }
+            (m.invoke(node) as? Number)?.toInt()
+        }.getOrNull()
+        return serializedSize == 0
+    }
 
     private fun isStreamClassName(clsName: String): Boolean {
         return clsName.endsWith("stream") ||
@@ -1216,6 +1330,8 @@ object PlayinfoRegistry {
         val cls = node.javaClass
         val clsName = cls.name.lowercase()
         if (clsName.startsWith("java.") || clsName.startsWith("android.")) return
+        // 跳过未设置的 Protobuf 默认空实例，避免 UGC 视频因访问默认空 OgvInfo/PgcInfo 误判 isEpisode=true
+        if (isEmptyProtobufInstance(node)) return
 
         if (clsName.contains("pgc") || clsName.contains("ogv") || clsName.contains("bangumi")) {
             flags.isEpisode = true
@@ -1225,8 +1341,14 @@ object PlayinfoRegistry {
         var localDrm = inheritedDrm
         var localPreview = inheritedPreview
         var localBandwidth = 0L
+        var localSize = 0L
 
         val methods = runCatching { cls.methods }.getOrNull().orEmpty()
+        val hasMethods = methods.filter {
+            it.parameterTypes.isEmpty() &&
+                it.name.startsWith("has") &&
+                (it.returnType == Boolean::class.javaPrimitiveType || it.returnType == Boolean::class.javaObjectType)
+        }.associateBy { it.name }
         var foundBaseUrl: String? = null
         val foundBackups = mutableListOf<String>()
         val childGetters = mutableListOf<Pair<String, Any>>()
@@ -1240,7 +1362,7 @@ object PlayinfoRegistry {
         for (m in methods) {
             if (m.parameterTypes.isNotEmpty()) continue
             val name = m.name
-            if (name == "getClass" || name == "hashCode" || name == "toString" || name == "getDefaultInstanceForType" || name == "getSerializedSize" || name == "getParserForType") {
+            if (isProtobufMetaGetter(name)) {
                 continue
             }
             when (name) {
@@ -1290,6 +1412,10 @@ object PlayinfoRegistry {
                     val v = (invokeZeroArg(m, node) as? Number)?.toLong() ?: 0L
                     if (v > 0L) localBandwidth = v
                 }
+                "getSize" -> {
+                    val v = (invokeZeroArg(m, node) as? Number)?.toLong() ?: 0L
+                    if (v > 0L) localSize = v
+                }
                 "getVideoType", "getVideoTypeValue" -> {
                     val s = invokeZeroArg(m, node)?.toString()?.uppercase().orEmpty()
                     if (s.contains("PGC") || s.contains("OGV") || s == "2") flags.isEpisode = true
@@ -1312,8 +1438,10 @@ object PlayinfoRegistry {
                     if (name.startsWith("get") && !name.endsWith("OrBuilder") && !name.endsWith("Count") && !name.endsWith("Bytes")) {
                         val ret = m.returnType
                         if (!ret.isPrimitive && ret != String::class.java && !Number::class.java.isAssignableFrom(ret)) {
+                            val hasM = hasMethods["has" + name.removePrefix("get")]
+                            if (hasM != null && invokeZeroArg(hasM, node) == false) continue
                             val child = invokeZeroArg(m, node)
-                            if (child != null && child !== node) {
+                            if (child != null && child !== node && !isEmptyProtobufInstance(child)) {
                                 if (name.contains("StreamInfo", ignoreCase = true)) hasStreamInfoGetter = true
                                 if (name.contains("DashVideo", ignoreCase = true) || name.contains("SegmentVideo", ignoreCase = true)) {
                                     hasMediaChildGetter = true
@@ -1357,6 +1485,10 @@ object PlayinfoRegistry {
                     val bw = (valObj as? Number)?.toLong() ?: 0L
                     if (bw > 0L && localBandwidth <= 0L) localBandwidth = bw
                 }
+                fname == "size" || fname == "size_" -> {
+                    val sz = (valObj as? Number)?.toLong() ?: 0L
+                    if (sz > 0L && localSize <= 0L) localSize = sz
+                }
                 fname.contains("epid") || fname.contains("ep_id") || fname.contains("seasonid") || fname.contains("season_id") -> {
                     val n = (valObj as? Number)?.toLong() ?: 0L
                     if (n > 0L) {
@@ -1384,7 +1516,9 @@ object PlayinfoRegistry {
                     }
                 }
                 !valObj.javaClass.isPrimitive && valObj !is Number && valObj !is Boolean && valObj !is Enum<*> && valObj !is String -> {
-                    childFields.add(fname to valObj)
+                    if (!isEmptyProtobufInstance(valObj)) {
+                        childFields.add(fname to valObj)
+                    }
                 }
             }
         }
@@ -1490,7 +1624,8 @@ object PlayinfoRegistry {
                     hasDrm = localDrm,
                     isPreview = localPreview,
                     isEpisode = flags.isEpisode,
-                    bandwidth = effectiveBandwidth.coerceAtLeast(0L)
+                    bandwidth = effectiveBandwidth.coerceAtLeast(0L),
+                    size = localSize.coerceAtLeast(0L)
                 )
             )
         }
@@ -1536,7 +1671,8 @@ object PlayinfoRegistry {
                     isEpisode = prev.isEpisode || entry.isEpisode,
                     cid = if (prev.cid > 0L) prev.cid else entry.cid,
                     epId = if (prev.epId > 0L) prev.epId else entry.epId,
-                    bandwidth = if (prev.bandwidth > 0L) prev.bandwidth else entry.bandwidth
+                    bandwidth = if (prev.bandwidth > 0L) prev.bandwidth else entry.bandwidth,
+                    size = if (prev.size > 0L) prev.size else entry.size
                 )
             } else {
                 // Newer (or same-ms) playinfo replaces hasDrm / isPreview instead of sticky ||
@@ -1555,7 +1691,8 @@ object PlayinfoRegistry {
                     isEpisode = entry.isEpisode || prev.isEpisode,
                     cid = if (entry.cid > 0L) entry.cid else prev.cid,
                     epId = if (entry.epId > 0L) entry.epId else prev.epId,
-                    bandwidth = if (entry.bandwidth > 0L) entry.bandwidth else prev.bandwidth
+                    bandwidth = if (entry.bandwidth > 0L) entry.bandwidth else prev.bandwidth,
+                    size = if (entry.size > 0L) entry.size else prev.size
                 )
             }
             storedList.add(merged)
@@ -1746,7 +1883,8 @@ object PlayinfoRegistry {
                 cid = previousMeta?.cid ?: 0L,
                 epId = previousMeta?.epId ?: 0L,
                 updatedAtMs = now,
-                bandwidth = previousMeta?.bandwidth ?: 0L
+                bandwidth = previousMeta?.bandwidth ?: 0L,
+                size = previousMeta?.size ?: 0L
             )
             byPathKey[pk] = entry
             val pfk = parentFileKeyFromPath(pk)
@@ -1957,7 +2095,8 @@ object PlayinfoRegistry {
                         updatedAtMs = e.updatedAtMs,
                         cid = if (e.cid > 0L) e.cid else (prev?.cid ?: 0L),
                         epId = if (e.epId > 0L) e.epId else (prev?.epId ?: 0L),
-                        bandwidth = if (e.bandwidth > 0L) e.bandwidth else (prev?.bandwidth ?: 0L)
+                        bandwidth = if (e.bandwidth > 0L) e.bandwidth else (prev?.bandwidth ?: 0L),
+                        size = if (e.size > 0L) e.size else (prev?.size ?: 0L)
                     )
                 }
                 val trimmed = existing.values
@@ -2051,7 +2190,8 @@ object PlayinfoRegistry {
                             cid = if (s.cid > 0L) s.cid else (existing?.cid ?: 0L),
                             epId = if (s.epId > 0L) s.epId else (existing?.epId ?: 0L),
                             updatedAtMs = maxOf(s.updatedAtMs, existing?.updatedAtMs ?: 0L),
-                            bandwidth = if (s.bandwidth > 0L) s.bandwidth else (existing?.bandwidth ?: 0L)
+                            bandwidth = if (s.bandwidth > 0L) s.bandwidth else (existing?.bandwidth ?: 0L),
+                            size = if (s.size > 0L) s.size else (existing?.size ?: 0L)
                         )
                         byPathKey[s.pathKey] = entry
                         val parentFileKey = parentFileKeyFromPath(s.pathKey)
@@ -2218,12 +2358,63 @@ object PlayinfoRegistry {
             s == "UNRECOGNIZED"
     }
 
+    private fun readProtoEnumNumber(value: Any): Int? {
+        return runCatching {
+            val m = value.javaClass.getMethod("getNumber")
+            if (!m.isAccessible) runCatching { m.isAccessible = true }
+            (m.invoke(value) as? Number)?.toInt()
+        }.getOrNull()
+    }
+
+    internal fun isDrmValueActive(fieldName: String, value: Any?): Boolean {
+        if (value == null) return false
+        val lower = fieldName.lowercase()
+        val isTechType = lower.contains("drmtechtype") ||
+            lower.contains("drm_tech_type") ||
+            lower.contains("techtype") ||
+            lower.contains("tech_type")
+        val isPssh = lower.contains("pssh")
+        return when (value) {
+            is Boolean -> value
+            is Number -> if (isTechType) value.toInt() >= 2 else value.toInt() > 0
+            is String -> {
+                if (isPssh) return value.isNotBlank()
+                val trimmed = value.trim()
+                val num = trimmed.toIntOrNull()
+                if (num != null) {
+                    if (isTechType) num >= 2 else num > 0
+                } else {
+                    !isInactiveDrmName(trimmed)
+                }
+            }
+            is Collection<*> -> value.isNotEmpty()
+            is Map<*, *> -> value.isNotEmpty()
+            is Array<*> -> value.isNotEmpty()
+            is Enum<*> -> isDrmEnumOrValueActive(value, isTechType = isTechType)
+            else -> {
+                val protoNum = readProtoEnumNumber(value)
+                if (protoNum != null) {
+                    if (isTechType) protoNum >= 2 else protoNum > 0
+                } else {
+                    false
+                }
+            }
+        }
+    }
+
     private fun isDrmEnumOrValueActive(v: Any?, isTechType: Boolean = false): Boolean {
         return when (v) {
             null -> false
             is Boolean -> v
             is Number -> if (isTechType) v.toInt() >= 2 else v.toInt() > 0
-            is Enum<*> -> !isInactiveDrmName(v.name) && v.ordinal > 0
+            is Enum<*> -> {
+                val protoNum = readProtoEnumNumber(v)
+                if (protoNum != null) {
+                    if (isTechType) protoNum >= 2 else (protoNum > 0 && !isInactiveDrmName(v.name))
+                } else {
+                    !isInactiveDrmName(v.name) && v.ordinal > 0
+                }
+            }
             is String -> {
                 val trimmed = v.trim()
                 val num = trimmed.toIntOrNull()
@@ -2233,7 +2424,14 @@ object PlayinfoRegistry {
                     !isInactiveDrmName(trimmed)
                 }
             }
-            else -> false
+            else -> {
+                val protoNum = readProtoEnumNumber(v)
+                if (protoNum != null) {
+                    if (isTechType) protoNum >= 2 else protoNum > 0
+                } else {
+                    false
+                }
+            }
         }
     }
 

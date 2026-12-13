@@ -47,7 +47,7 @@ object BtrHttpClient {
         .readTimeout(20_000, TimeUnit.MILLISECONDS)
         .writeTimeout(10_000, TimeUnit.MILLISECONDS)
         .followRedirects(true)
-        .followSslRedirects(true)
+        .followSslRedirects(false)
         .retryOnConnectionFailure(false) // 由 BtrChunkEngine 统一控制 Failover 与熔断
         .build()
 
@@ -66,7 +66,7 @@ object BtrHttpClient {
         .writeTimeout(10_000, TimeUnit.MILLISECONDS)
         .callTimeout(AUDIO_CALL_TIMEOUT_MS, TimeUnit.MILLISECONDS)
         .followRedirects(true)
-        .followSslRedirects(true)
+        .followSslRedirects(false)
         .retryOnConnectionFailure(false)
         .build()
 
@@ -111,6 +111,13 @@ object BtrHttpClient {
         .connectTimeout(5_000, TimeUnit.MILLISECONDS)
         .readTimeout(8_000, TimeUnit.MILLISECONDS)
         .callTimeout(8_000, TimeUnit.MILLISECONDS)
+        .build()
+
+    // 直播节点探活专用客户端：对齐上游 live-hook.js 4s 探活超时
+    val liveProbeClient: OkHttpClient = client.newBuilder()
+        .connectTimeout(3_500, TimeUnit.MILLISECONDS)
+        .readTimeout(4_000, TimeUnit.MILLISECONDS)
+        .callTimeout(4_000, TimeUnit.MILLISECONDS)
         .build()
 
     // 直播 FLV 长流透传专用客户端：HTTP/1.1 独立连接 + 30s 读超时，避免上游短暂推流卡顿或 HTTP/2 复用触发断流

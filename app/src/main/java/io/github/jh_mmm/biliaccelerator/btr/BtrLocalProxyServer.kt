@@ -8,6 +8,7 @@ import java.io.OutputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.SynchronousQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -34,7 +35,9 @@ object BtrLocalProxyServer {
 
     @Volatile
     private var isRunning = false
+    @Volatile
     private var serverSocket: ServerSocket? = null
+    private val activeClientSockets = ConcurrentHashMap.newKeySet<Socket>()
     @Volatile
     private var currentConcurrency: Int = 6
     @Volatile
@@ -74,17 +77,25 @@ object BtrLocalProxyServer {
             Log.i(TAG, "BTR Local Proxy Server successfully started on 127.0.0.1:$port")
 
             val acceptThread = Thread({
-                while (isRunning) {
+                while (isRunning && !ss.isClosed && serverSocket === ss) {
                     var client: Socket? = null
                     try {
                         client = ss.accept() ?: break
                         val accepted = client
+                        activeClientSockets.add(accepted)
                         clientThreadPool.execute {
-                            handleClientSocket(accepted)
+                            try {
+                                handleClientSocket(accepted)
+                            } finally {
+                                activeClientSockets.remove(accepted)
+                            }
                         }
                     } catch (e: Exception) {
-                        runCatching { client?.close() }
-                        if (!isRunning) break
+                        client?.let {
+                            activeClientSockets.remove(it)
+                            runCatching { it.close() }
+                        }
+                        if (!isRunning || ss.isClosed || serverSocket !== ss) break
                     }
                 }
             }, "BTR-ProxyAcceptor").apply { isDaemon = true }
@@ -107,11 +118,17 @@ object BtrLocalProxyServer {
     @Synchronized
     fun stop() {
         isRunning = false
-        try {
-            serverSocket?.close()
-        } catch (_: Throwable) {}
+        val ss = serverSocket
         serverSocket = null
         port = -1
+        try {
+            ss?.close()
+        } catch (_: Throwable) {}
+        val socketsSnapshot = activeClientSockets.toList()
+        activeClientSockets.clear()
+        for (sock in socketsSnapshot) {
+            runCatching { sock.close() }
+        }
     }
 
     private val NON_FORWARDABLE_HEADERS = setOf(
@@ -249,7 +266,7 @@ object BtrLocalProxyServer {
                         if (colonIdx > 0) {
                             val k = line.substring(0, colonIdx).trim().lowercase()
                             val v = line.substring(colonIdx + 1).trim()
-                            headers[k] = v
+                            headers.merge(k, v) { prev, next -> "$prev, $next" }
                         }
                     }
                     if (eofMidHeaders) break
@@ -396,7 +413,11 @@ object BtrLocalProxyServer {
             return ParsedRange(hasRange = false, start = 0L, end = null)
         }
         val rangeSpec = rangeHeader.substringAfter("=").trim()
-        val singleRange = rangeSpec.substringBefore(',').trim()
+        // RFC 9110 §14.1.2: 不支持 multipart/byteranges 时忽略多段 Range 返回完整 200 OK，严禁静默截断丢弃后续片段
+        if (rangeSpec.contains(',')) {
+            return ParsedRange(hasRange = false, start = 0L, end = null)
+        }
+        val singleRange = rangeSpec
         val dashIdx = singleRange.indexOf('-')
         if (dashIdx == -1) {
             return ParsedRange(hasRange = false, start = 0L, end = null)
@@ -406,6 +427,9 @@ object BtrLocalProxyServer {
 
         if (startStr.isEmpty()) {
             // Suffix range: bytes=-500 (请求媒体文件的最后 500 字节)
+            if (endStr.isEmpty() || !endStr.all { it.isDigit() }) {
+                return ParsedRange(hasRange = false, start = 0L, end = null)
+            }
             val suffixLen = endStr.toLongOrNull()
             return if (suffixLen != null && suffixLen > 0L) {
                 ParsedRange(hasRange = true, isSuffix = true, suffixLength = suffixLen)
@@ -414,6 +438,10 @@ object BtrLocalProxyServer {
             }
         }
 
+        // RFC 9110 §14.2: 语法非法的 Range（非数字）应忽略并返回 200 OK；语法合法但范围不可满足（如 end < start）返回 416
+        if (!startStr.all { it.isDigit() } || (endStr.isNotEmpty() && !endStr.all { it.isDigit() })) {
+            return ParsedRange(hasRange = false, start = 0L, end = null)
+        }
         val start = startStr.toLongOrNull()
         val end = if (endStr.isNotEmpty()) endStr.toLongOrNull() else null
         if (start == null || start < 0L || (endStr.isNotEmpty() && (end == null || end < start))) {

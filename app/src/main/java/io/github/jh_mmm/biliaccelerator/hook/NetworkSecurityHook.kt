@@ -1,6 +1,7 @@
 package io.github.jh_mmm.biliaccelerator.hook
 
 import android.util.Log
+import io.github.jh_mmm.biliaccelerator.core.BiliAcceleratorCore
 import io.github.libxposed.api.XposedModule
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
@@ -19,29 +20,21 @@ object NetworkSecurityHook {
     private val hookedMethods = Collections.newSetFromMap(WeakHashMap<Method, Boolean>())
 
     private val KNOWN_POLICY_CLASSES = listOf(
-        "android.security.net.config.FrameworkNetworkSecurityPolicy",
+        "android.security.net.config.ConfigNetworkSecurityPolicy",
+        "android.security.FrameworkNetworkSecurityPolicy",
         "libcore.net.NetworkSecurityPolicy\$DefaultNetworkSecurityPolicy",
         "libcore.net.NetworkSecurityPolicy",
         "android.security.NetworkSecurityPolicy"
     )
 
     internal fun isLocalLoopbackHost(host: String?): Boolean {
-        val h = host?.trim()?.lowercase() ?: return false
-        return h == "127.0.0.1" ||
-                h == "localhost" ||
-                h == "::1" ||
-                h == "[::1]" ||
-                h.startsWith("127.0.0.1:") ||
-                h.startsWith("localhost:")
+        return BiliAcceleratorCore.isLoopbackHost(host)
     }
 
     internal fun resolveConcretePolicyClasses(classLoader: ClassLoader): List<Class<*>> {
         val result = LinkedHashSet<Class<*>>()
-        val baseClass = runCatching {
-            classLoader.loadClass("android.security.NetworkSecurityPolicy")
-        }.getOrNull()
-
-        if (baseClass != null) {
+        for (baseName in listOf("android.security.NetworkSecurityPolicy", "libcore.net.NetworkSecurityPolicy")) {
+            val baseClass = runCatching { classLoader.loadClass(baseName) }.getOrNull() ?: continue
             runCatching {
                 val getInstance = baseClass.getMethod("getInstance")
                 if (!getInstance.isAccessible) {
