@@ -105,8 +105,8 @@ kotlin {
 }
 
 dependencies {
-    implementation(platform("org.jetbrains.kotlin:kotlin-bom:2.3.20"))
-    compileOnly("io.github.libxposed:api:101.0.0")
+    implementation(platform("org.jetbrains.kotlin:kotlin-bom:2.3.21"))
+    compileOnly("io.github.libxposed:api:101.0.1")
     implementation("io.github.libxposed:interface:101.0.0") {
         exclude(group = "org.jetbrains.kotlin")
     }
@@ -114,22 +114,22 @@ dependencies {
         exclude(group = "org.jetbrains.kotlin")
     }
     implementation("androidx.core:core-ktx:1.15.0")
-    implementation("com.google.code.gson:gson:2.11.0")
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.google.code.gson:gson:2.15.0")
+    implementation("com.squareup.okhttp3:okhttp:4.12.1")
 
     val composeBom = platform("androidx.compose:compose-bom:2025.09.01")
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.foundation:foundation")
-    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.activity:activity-compose:1.13.1")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
 
     implementation("top.yukonga.miuix.kmp:miuix:0.8.8")
     implementation("top.yukonga.miuix.kmp:miuix-icons:0.8.8")
 
     testImplementation("junit:junit:4.13.2")
-    testImplementation("io.github.libxposed:api:101.0.0") {
+    testImplementation("io.github.libxposed:api:101.0.1") {
         exclude(group = "org.jetbrains.kotlin")
     }
 }
